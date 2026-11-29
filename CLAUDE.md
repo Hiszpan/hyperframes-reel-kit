@@ -1,12 +1,12 @@
 # Reels — working rules
 
 This file applies to every reel in this folder and its subfolders.
-The kit sits next to this file: `frame.md`, `assets/fonts/`, `tools/`.
+The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `tools/`.
 
 ## Starting a reel
 
 - Source material is in `references/video`, `references/audio`, `references/pictures` (the folder where the session starts). `references/` is read-only.
-- Create the HyperFrames project in `reel/` next to `references/` (`npx hyperframes init reel --skip-skills`). Copy `frame.md`, `assets/fonts/` and `tools/` from the kit into it. Write `index.html` (1080×1920) according to `frame.md › layers`.
+- Create the HyperFrames project in `reel/` next to `references/` (`npx hyperframes init reel --skip-skills`). Copy `frame.md`, `assets/fonts/`, `assets/audio/` and `tools/` from the kit into it. Write `index.html` (1080×1920) according to `frame.md › layers`.
 - Everything processed or downloaded goes into `reel/assets/<type>/`, flat, with no subdirectories. Nothing loose in `assets/`:
 
   | Directory | What |
@@ -15,6 +15,8 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `tools/`.
   | `assets/audio/` | normalised speech, voice-over, music, SFX (trimmed, reversed) |
   | `assets/pictures/` | stickers, emoji, icons, SVGs, freeze frames |
   | `assets/fonts/` | from the kit |
+
+- Kit sounds (pre-trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
 - Brand = `frame.md` (fixed atoms). Content, hook, titles, stickers, music and SFX = the reel's prompt.
 - Whatever the prompt does not specify: propose it in the storyboard, don't guess in the render.
 
@@ -22,7 +24,8 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `tools/`.
 
 1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames.
 2. **Storyboard as a table** (time · exact words · what's on screen · title · sticker + preset · SFX) + differences from the prompt. **No render until approved.**
-3. Build: proxy → cuts in `index.html` → `tools/` (below) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
+   - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
+3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
 4. Disputed points: report them with numbers, don't change anything without a decision.
 5. Render after approval. Then measure shot lengths and mix loudness.
 
@@ -30,14 +33,17 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `tools/`.
 
 | Step | Command |
 |---|---|
+| Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` |
 | Captions | `python -I tools/build_captions.py words.json compositions/captions.html` |
 | Title emoji | `python -I tools/fetch_emoji.py 1f347 🇬🇪` → `assets/pictures/emoji-<code>.svg` |
 | Titles | `python -I tools/build_titles.py titles.json compositions/titles.html index.html` |
 | Sticker from PNG | `python -I tools/make_sticker.py references/pictures/x.png assets/pictures/x.png` (round: `--circle`) |
+| Emoji stickers | `python -I tools/make_emoji_sticker.py 26a0 1f969` → `assets/pictures/sticker-emoji-<code>.png` |
+| Rating card | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
 | Stickers | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html` |
 
-JSON formats are in the tools' docstrings. Don't write titles, stickers or captions by hand: a change = edit the JSON + re-run.
-The tools write SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
+JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters: `build_timeline.py` first (titles and stickers anchor to it with `"B@11.50"`), then the rest. Music and hand-placed effects go in `index.html` outside the markers; re-check their times after the cut changes.
+The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
 
 ## Technical
 
@@ -50,7 +56,8 @@ The tools write SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` 
 
 ## Editing
 
-- A cut every 1.5–3 s, no lead-ins. Cut out breaths, “um”s, pauses, repeated content.
+- A cut every 1.5–3 s, no lead-ins. Cut out “um”s, long breaths, pauses, repeated content.
+- Pauses are removed by `build_timeline.py` but leave a short breath: about 0.1 s before a word and 0.2 s after it, so words are never clipped. No shot under 0.8 s just to remove a pause. Protect a punchline hold with `keep`. Read the tool's `!` notes and fix or report them.
 - Clean cuts only. Max 2 punch zooms (where the prompt indicates). Freeze frame only on request.
 - Ending with no end card or fade-out: footage keeps playing under the last caption until the final frame.
 
@@ -65,7 +72,8 @@ The tools write SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` 
 - Motion: `fly-in` (default, flies in from the side). `fly-across` (arc fly-by with rotation) only when the prompt asks for it.
 - Default position: beside the face, at chin level, left or right side depending on the framing. `level: high|low` only when the prompt explicitly says “higher”/“lower”. Never over a face or a caption.
 - Default shape: background removed + irregular white outline. A round one from a photo without cutting out (`make_sticker.py --circle`) only on request.
-- Lands on the word it illustrates. On screen 1–1.5 s. Every sticker has a sound (`fly-in` → boing/pop, `fly-across` → swish).
+- Lands on the word it illustrates. On screen 1–1.5 s.
+- Emoji stickers: `make_emoji_sticker.py` (same white outline). Under the captions (`"level": "under"`) when the prompt asks for it.
 
 ## Source kit
 
@@ -77,6 +85,8 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 - Speech: **−12 LUFS integrated, ≤ −1 dBTP** (gain + limiter, iterative measurement).
 - Music: solo (hook without speech) approx. ×0.85, under speech approx. ×0.2, 0.3 s transition (`data-automation` automation). Cut the music before the punchline if the prompt points to one.
 - SFX always below the voice. Exception: the hook whoosh.
+- **Everything that pops in or flies in gets a sound effect**: stickers, emoji, cards and any other animated element (titles only when the prompt asks).
+- **One loudness for all of them, measured per reel**: don't set volumes by hand. `build_stickers.py` / `build_titles.py` compute them from each file (`tools/sfx_level.py`); for an `<audio>` you place yourself, run `python -I tools/sfx_level.py <file>` and use the printed volume. Change a single one (`trim_db`) only when asked. Continuous beds (sizzle, rain, street noise) are not pop-in effects: set them by ear, well under the voice.
 
 ## Colour
 

@@ -1,0 +1,313 @@
+"""Build the cut of a talking-head reel from one JSON file.
+
+One run produces, consistently with each other:
+  assets/video/<clip>.mp4    1080x1920@30 proxies (only the missing ones)
+  assets/audio/voice.wav     speech with pauses removed, -12 LUFS, <= -1 dBTP
+  index.html                 shots between <!-- SHOTS --> markers, voice between <!-- VOICE -->,
+                             colour grade on every shot, root and host durations
+  words.json                 input for build_captions.py (reel time)
+  timeline_map.json          lets titles.json / stickers.json use anchors such as "B@11.50"
+Music, effects and everything outside the markers is never touched. If the SHOTS or VOICE block was
+changed after the last run (e.g. edited in Studio), the tool stops; --force overwrites it.
+
+Input JSON (paths relative to the HyperFrames project root; "in"/"out" are source seconds):
+{
+  "clips":       {"0498": "../references/video/a.MP4", "0500": "../references/video/b.MP4"},
+  "transcripts": {"0498": "transcripts/0498.json"},          # Whisper JSON, --word_timestamps True
+  "segments": [
+    {"id": "A", "clip": "0498", "in": 6.20, "out": 9.14},
+    {"id": "S", "silence": 3.6},                              # picture comes from b-roll
+    {"id": "D", "clip": "0505", "in": 12.1, "out": 18.65,
+     "keep": [[18.2, 18.65]],                                 # never cut here (punchline hold)
+     "cut_pauses": true,                                      # default
+     "words": [["Hello", 12.2, 12.6]]}                        # optional: replaces Whisper for this segment
+  ],
+  "broll":       [{"id": "ruin", "clip": "0500", "from": "A.start", "to": 1.8, "in": 18.0}],
+  "pauses":      {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8},   # all optional
+  "fix":         {"wrong": "right"},                          # transcript spelling, whole words
+  "no_caption":  [["S.start", "S.end"]]
+}
+"from"/"to"/"no_caption" accept reel seconds or anchors (tools/timeline_map.py).
+
+Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
+the last word and "before" seconds before the next. A pause is left in if cutting it would create a
+shot shorter than "min_shot". In noisy recordings pauses may not be detected: check the report.
+
+Usage (from the HyperFrames project root):
+  python -I tools/build_timeline.py timeline.json [--force]
+"""
+import hashlib
+import html as htmllib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import timeline_map  # noqa: E402
+
+FPS = 30
+LUFS = -12.0
+GRADE = {"preset": None, "intensity": 1,
+         "adjust": {"contrast": 0.1, "highlights": -0.15, "shadows": 0.1, "vibrance": 0.2, "temperature": 0.04},
+         "colorSpace": "rec709"}          # brand auto-enhance (CLAUDE.md › Colour)
+PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
+
+
+def frame(t):
+    return round(round(t * FPS) / FPS, 4)
+
+
+def ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+
+
+def envelope(path, a, b):
+    """Level in dB every 10 ms for source range a..b."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(a), "-t", str(b - a), "-i", path, "-vn",
+                          "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, np.float32).astype(float)
+    return np.array([20 * np.log10(np.sqrt(np.mean(x[i:i + 320] ** 2)) + 1e-9)
+                     for i in range(0, max(1, len(x) - 320), 160)])
+
+
+def runs(mask):
+    i = 0
+    while i < len(mask):
+        j = i
+        while j < len(mask) and mask[j] == mask[i]:
+            j += 1
+        yield i, j, bool(mask[i])
+        i = j
+
+
+def split_pauses(path, seg, cfg, notes):
+    """Source pieces [(in, out)] of a segment with its pauses removed."""
+    a, b = seg["in"], seg["out"]
+    if not seg.get("cut_pauses", True):
+        return [(a, b)]
+    db = envelope(path, a, b)
+    thr = max(np.percentile(db, 80) - 20, np.percentile(db, 5) + 8)
+    on = db > thr
+    for i, j, v in list(runs(on)):
+        if v and j - i < 6:                      # ignore clicks under 60 ms
+            on[i:j] = False
+    if len(on) > 5 and on[-4:].all():
+        notes.append(f"{seg['id']}: 'out' {b} cuts through sound - check the segment end")
+    keep = seg.get("keep", [])
+    pieces, start = [], a
+    for i, j, v in runs(on):
+        if v or (j - i) / 100 < cfg["min"]:
+            continue
+        s, e = a + i / 100, a + j / 100
+        cut_a = a if i == 0 else s + cfg["after"]
+        cut_b = b if j >= len(on) else e - cfg["before"]
+        if cut_b - cut_a < 0.1 or any(cut_a < k1 and cut_b > k0 for k0, k1 in keep):
+            continue
+        if i == 0:                               # leading silence
+            start = cut_b
+            continue
+        if j >= len(on):                         # trailing silence
+            b = cut_a
+            continue
+        if cut_a - start < cfg["min_shot"] or b - cut_b < cfg["min_shot"]:
+            notes.append(f"{seg['id']}: pause {s:.2f}-{e:.2f} kept (shot would be < {cfg['min_shot']} s)")
+            continue
+        pieces.append((round(start, 3), round(cut_a, 3)))
+        start = cut_b
+    pieces.append((round(start, 3), round(b, 3)))
+    return pieces
+
+
+def captions(spec, tmap):
+    """Groups of max 3 words in reel time, broken at punctuation, cuts of 0.5 s and segment edges."""
+    fix = spec.get("fix", {})
+    cache, groups = {}, []
+    for seg in spec["segments"]:
+        if "silence" in seg:
+            continue
+        words = seg.get("words")
+        if words is None:
+            path = spec.get("transcripts", {}).get(seg["clip"])
+            if not path:
+                print(f"! {seg['id']}: no transcript for clip {seg['clip']} - no captions")
+                continue
+            if path not in cache:
+                with open(path, encoding="utf8") as fh:
+                    cache[path] = [[w["word"].strip(), w["start"], w["end"]]
+                                   for s in json.load(fh)["segments"] for w in s.get("words", [])]
+                if not cache[path]:
+                    raise SystemExit(f"{path} has no word timestamps (whisper --word_timestamps True)")
+            words = [w for w in cache[path] if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
+        cur = []
+        for text, s, e in words:
+            text = fix.get(text, text)
+            rs = round(timeline_map.to_reel(tmap, seg["id"], s), 2)
+            re_ = round(max(rs + 0.05, timeline_map.to_reel(tmap, seg["id"], e)), 2)
+            if cur and rs - cur[-1][2] > 0.5:
+                groups.append(cur)
+                cur = []
+            cur.append([text, rs, re_])
+            if len(cur) == 3 or text.endswith((".", ",", "?", "!", "…")):
+                groups.append(cur)
+                cur = []
+        if cur:
+            groups.append(cur)
+    return groups
+
+
+def digest(block):
+    """Hash of a generated block, ignoring ids Studio adds and whitespace."""
+    clean = re.sub(r'\sdata-hf-id="[^"]*"', "", block)
+    return hashlib.sha1(re.sub(r"\s+", " ", clean).strip().encode("utf8")).hexdigest()
+
+
+def put_block(page, tag, body, old_hash, force):
+    start, end = f"<!-- {tag} -->", f"<!-- /{tag} -->"
+    if start not in page:
+        host = page.find("data-composition-src=")
+        cut = page.rfind("<", 0, host) if host >= 0 else page.rfind("</div>", 0, page.rfind("</body>"))
+        if cut < 0:
+            raise SystemExit(f"cannot place {tag} markers in index.html")
+        page = page[:cut] + f"{start}\n      {end}\n      " + page[cut:]
+    m = re.search(rf"{re.escape(start)}(.*?){re.escape(end)}", page, flags=re.S)
+    if old_hash and digest(m.group(1)) != old_hash and not force:
+        raise SystemExit(f"the {tag} block in index.html was edited after the last build (Studio?). "
+                         f"Move those edits into timeline.json, or run again with --force to overwrite them.")
+    return page[:m.start(1)] + "\n" + body + "\n      " + page[m.end(1):]
+
+
+def main(argv):
+    force = "--force" in argv
+    src = next(a for a in argv if not a.startswith("--"))
+    with open(src, encoding="utf8") as fh:
+        spec = json.load(fh)
+    cfg = {**PAUSES, **spec.get("pauses", {})}
+    clips, notes = spec["clips"], []
+    old = {}
+    if os.path.exists(timeline_map.MAP):
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            old = json.load(fh)
+
+    # pieces on the reel timeline
+    tmap, t = {"segments": {}, "pieces": []}, 0.0
+    for seg in spec["segments"]:
+        sid, first = seg["id"], t
+        if "silence" in seg:
+            parts, clip = [(0.0, seg["silence"])], None
+        else:
+            clip = seg["clip"]
+            parts = split_pauses(clips[clip], seg, cfg, notes)
+        for a, b in parts:
+            d = frame(b - a)
+            tmap["pieces"].append({"seg": sid, "clip": clip, "in": a, "start": frame(t), "end": frame(t + d)})
+            t = frame(t + d)
+        tmap["segments"][sid] = {"start": frame(first), "end": t}
+    total = t
+
+    # shots, then b-roll windows cut into them
+    shots = [(f"{p['seg'].lower()}{i}", p["clip"], p["start"], p["end"], p["in"])
+             for i, p in enumerate(tmap["pieces"]) if p["clip"]]
+    for br in spec.get("broll", []):
+        st, en = (frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to"))
+        cut = []
+        for sid, clip, a, b, ms in shots:
+            if b <= st or a >= en:
+                cut.append((sid, clip, a, b, ms))
+                continue
+            if a < st:
+                cut.append((sid, clip, a, st, ms))
+            if b > en:
+                cut.append((sid + "x", clip, en, b, round(ms + en - a, 3)))
+        shots = cut + [(br["id"], br["clip"], st, en, br["in"])]
+    shots.sort(key=lambda s: s[2])
+    covered = 0.0
+    for sid, _, a, b, _ms in shots:
+        if a - covered > 0.04:
+            notes.append(f"no picture from {covered:.2f} to {a:.2f} s - add b-roll")
+        covered = max(covered, b)
+        if b - a < cfg["min_shot"]:
+            notes.append(f"shot {sid} at {a:.2f} s lasts only {b - a:.2f} s")
+    if total - covered > 0.04:
+        notes.append(f"no picture from {covered:.2f} to {total:.2f} s - add b-roll")
+
+    # proxies
+    os.makedirs("assets/video", exist_ok=True)
+    os.makedirs("assets/audio", exist_ok=True)
+    for clip in sorted({s[1] for s in shots}):
+        dst = f"assets/video/{clip}.mp4"
+        if not os.path.exists(dst):
+            print("proxy", dst)
+            ffmpeg("-i", clips[clip], "-vf", "scale=1080:1920,fps=30", "-an", "-c:v", "libx264", "-crf", "17",
+                   "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", dst)
+
+    # index.html blocks (checked before the slow audio work)
+    with open("index.html", encoding="utf8") as fh:
+        page = fh.read()
+    grade = htmllib.escape(json.dumps(GRADE, separators=(",", ":")), quote=True)
+    video = "\n".join(
+        f'      <div class="shot" id="w-{sid}" style="position: absolute; inset: 0; z-index: {z}">'
+        f'<video id="v-{sid}" class="clip" src="assets/video/{clip}.mp4" data-start="{a}" '
+        f'data-duration="{round(b - a, 4)}" data-media-start="{ms}" data-track-index="0" muted playsinline '
+        f'data-color-grading="{grade}" '
+        f'style="position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover">'
+        f'</video></div>' for z, (sid, clip, a, b, ms) in enumerate(shots, 1))
+    voice = (f'      <audio id="voice" class="clip" src="assets/audio/voice.wav" data-start="0" '
+             f'data-duration="{total}" data-track-index="2" data-volume="1"></audio>')
+    hashes = old.get("hashes", {})
+    page = put_block(page, "SHOTS", video, hashes.get("SHOTS"), force)
+    page = put_block(page, "VOICE", voice, hashes.get("VOICE"), force)
+    page = re.sub(r"<[^<>]*(?:data-composition-id=\"main\"|data-composition-src=)[^<>]*>",
+                  lambda m: re.sub(r'data-duration="[^"]*"', f'data-duration="{total}"', m.group(0)), page)
+    tmap["hashes"] = {"SHOTS": digest(video), "VOICE": digest(voice)}
+
+    # voice track
+    with tempfile.TemporaryDirectory() as tmp:
+        inputs, chain = [], []
+        for k, p in enumerate(tmap["pieces"]):
+            d = round(p["end"] - p["start"], 4)
+            if p["clip"]:
+                inputs += ["-ss", str(p["in"]), "-t", str(d), "-i", clips[p["clip"]]]
+            else:
+                inputs += ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=48000:cl=stereo"]
+            chain.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{d},"
+                         f"asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st={max(0, round(d - 0.02, 4))}:d=0.02[a{k}]")
+        n = len(chain)
+        graph = ";".join(chain) + ";" + "".join(f"[a{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1[o]"
+        raw = os.path.join(tmp, "raw.wav")
+        ffmpeg(*inputs, "-filter_complex", graph, "-map", "[o]", "-ar", "48000", raw)
+        gain = 0.0
+        for _ in range(8):
+            ffmpeg("-i", raw, "-af", f"highpass=f=70,volume={gain}dB,aresample=192000,"
+                   "alimiter=limit=0.84:attack=3:release=60:level=false,aresample=48000", "assets/audio/voice.wav")
+            out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", "assets/audio/voice.wav", "-af",
+                                  "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                                 capture_output=True, text=True, errors="replace").stderr
+            level = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", out)[-1])
+            peak = float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", out)[-1])
+            if abs(level - LUFS) <= 0.3:
+                break
+            gain += LUFS - level
+
+    with open("index.html", "w", encoding="utf8") as fh:
+        fh.write(page)
+    groups = captions(spec, tmap)
+    quiet = [[timeline_map.resolve(x, tmap) for x in pair] for pair in spec.get("no_caption", [])]
+    with open("words.json", "w", encoding="utf8") as fh:
+        json.dump({"groups": groups, "no_caption": quiet}, fh, ensure_ascii=False, indent=1)
+    with open(timeline_map.MAP, "w", encoding="utf8") as fh:
+        json.dump(tmap, fh, indent=1)
+
+    print(f"{len(shots)} shots, {total:.2f} s, voice {level} LUFS / {peak} dBTP, {len(groups)} caption groups")
+    for sid, v in tmap["segments"].items():
+        print(f"  {sid}: {v['start']:.2f}-{v['end']:.2f}")
+    for note in notes:
+        print("!", note)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

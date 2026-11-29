@@ -6,7 +6,7 @@ Input JSON (reel timeline seconds):
     {"id": "hook", "lines": ["QUESTION?!"], "type": "big", "start": 0.0, "end": 3.1},
     {"id": "place", "lines": ["CITY, PLACE"], "emoji": ["1f1ec-1f1ea"], "start": 3.4, "end": 7.6},
     {"id": "fact", "lines": ["FIRST LINE", "SECOND LINE"], "emoji": ["1f347"], "start": 10.35, "end": 13.25,
-     "sfx": "assets/audio/pop.mp3", "sfx_volume": 1.0}
+     "sfx": "assets/audio/sfx-pop-1.wav"}
   ]
 }
 
@@ -17,23 +17,32 @@ Size rule (frame.md):
 Line width counts the text, then for each emoji a space (0.30 em) once + 1.06 em per emoji
 (1 em image + 0.06 em margin), exactly as rendered.
 Emoji: Twemoji codepoints, files assets/pictures/emoji-<code>.svg (tools/fetch_emoji.py), after the last line.
+A warning names any standard title that shrinks all the others (and the size they would have without it).
+start, end: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
 sfx (optional, max 1.0 s): written as <audio> between <!-- SFX:titles --> and <!-- /SFX:titles -->
-in index.html (markers are added before the end of #root if missing).
+in index.html (markers are added before the end of #root if missing). Volume is automatic
+(tools/sfx_level.py); "sfx_trim_db" nudges it (hook whoosh: 6), "sfx_volume" overrides it.
 
 Usage (from the HyperFrames project root):
   python -I tools/build_titles.py titles.json compositions/titles.html [index.html]
 """
 import json
 import math
+import os
 import re
 import subprocess
 import sys
 
 from PIL import ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfx_level  # noqa: E402
+import timeline_map  # noqa: E402
+
 FONT = "assets/fonts/Montserrat-Black.ttf"
 BASE = 100
 MAXW = 918
+SHRINK_WARN = 0.85   # warn when one title makes the shared size < 85 % of what the next one allows
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
 
 
@@ -91,6 +100,14 @@ def main(src, dst, index=None):
     titles = data["titles"]
     std = [widest(t) for t in titles if t.get("type", "standard") != "big"]
     std_px = min([BASE] + [math.floor(MAXW / w) for w in std])
+    sized = sorted(((min(BASE, math.floor(MAXW / widest(t))), str(t.get("id", "?")), t)
+                    for t in titles if t.get("type", "standard") != "big"), key=lambda x: x[0])
+    for k in range(1, len(sized)):                 # outliers that pull the shared size down
+        if sized[k - 1][0] < SHRINK_WARN * sized[k][0]:
+            names = ", ".join(f"'{i}' ({' / '.join(t['lines'])}) allows {px}px" for px, i, t in sized[:k])
+            print(f"! long title(s) shrink all standard titles to {std_px}px: {names}; "
+                  f"without them the size would be {sized[k][0]}px - shorten or re-break the lines")
+            break
 
     blocks, js, sfx = [], [], []
     for i, t in enumerate(titles):
@@ -105,13 +122,15 @@ def main(src, dst, index=None):
         if emojis(t):
             lines[-1] += " " + "".join(f'<img class="em" src="assets/pictures/emoji-{c}.svg" alt="" />' for c in emojis(t))
         inner = "<br />".join(f'<span class="ln">{ln}</span>' for ln in lines)
-        st, en = round(t["start"], 2), round(t["end"], 2)
+        st, en = timeline_map.resolve(t["start"]), timeline_map.resolve(t["end"])
         blocks.append(
             f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 2)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')
         js.append(f'    tl.fromTo("#{tid}-in", {{ scale: 0, opacity: 0 }}, {{ scale: 1, opacity: 1, duration: 0.2, ease: "back.out(2.2)" }}, {st});')
         if t.get("sfx"):
-            sfx.append((f"sfx-{tid}", t["sfx"], st, t.get("sfx_volume", 1.0)))
+            vol = t.get("sfx_volume") or sfx_level.volume(
+                t["sfx"], 0, min(1.0, media_len(t["sfx"])), t.get("sfx_trim_db", 0))
+            sfx.append((f"sfx-{tid}", t["sfx"], st, vol))
 
     html = f"""<template>
   <style>

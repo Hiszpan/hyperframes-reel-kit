@@ -4,12 +4,12 @@ Input JSON (reel timeline seconds):
 {
   "stickers": [
     {"id": "grapes", "src": "assets/pictures/grapes.png", "start": 5.12, "end": 6.62, "side": "left",
-     "sfx": "assets/audio/boing.mp3"},
-    {"id": "pom", "src": "assets/pictures/pomegranate.png", "start": 6.05, "end": 7.55,
-     "sfx": [{"src": "assets/audio/pop.mp3", "at": 6.13, "volume": 2.5}]},
+     "sfx": "assets/audio/sfx-cash-register.wav"},
+    {"id": "steak", "src": "assets/pictures/sticker-emoji-1f969.png", "start": "F@5.40", "end": "F@5.40+1.4",
+     "level": "under", "side": "right"},
     {"id": "bottle", "src": "assets/pictures/bottle.png", "start": 8.6, "end": 10.0, "preset": "fly-across",
      "x": 0, "y": 1040, "w": 100, "h": 330,
-     "sfx": [{"src": "assets/audio/swish.mp3", "media_start": 0.3, "volume": 3.5, "fade_out": 0.3}]}
+     "sfx": [{"src": "assets/audio/swish.mp3", "media_start": 0.3, "fade_out": 0.3}]}
   ]
 }
 
@@ -18,13 +18,20 @@ Presets ("preset"):
               scales out 0.25 s back.in(2) at its end.
   fly-across  crosses the frame left→right on an arc with 1.5 turns over the whole clip.
 Position (all optional — leave them out for the default):
-  side   "left" | "right"  (default: from x, else "left")
+  side   "left" | "right" ("center" with level "under")  (default: from x, else "left")
   x, y   top-left of the sticker box in px. Defaults: left x=70, right x=558, y=1236 (chin level).
   level  "high" (whole box above the captions, bottom at y=1110) | "low" (y +150, bottom kept above
-         y=1580) — only when the prompt explicitly says higher/lower. An explicit y wins over level.
-  w, h   box size; w default 330, h default from the image aspect.
-sfx: a path (plays at start) or a list of {src, at ("start"|seconds), volume, media_start, dur, fade_out};
-     dur defaults to the file length, max 1.0 s. Overlapping SFX get the next audio track.
+         y=1580) | "under" (centred under the captions: top y=1285, w 260, left x=230 / center /
+         right edge 840) — only when the prompt asks for it. An explicit y wins over level.
+  w, h   box size; w default 330 (260 with "under"), h default from the image aspect.
+start, end, at: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
+sfx: every sticker has one. Omitted on a fly-in -> assets/audio/sfx-pop-1.wav, or sfx-pop-2.wav for the
+     first of two stickers that are on screen together. fly-across has no default.
+     A path (plays at start) or a list of {src, at ("start"|time), media_start, dur, fade_out,
+     trim_db, volume}. VOLUME IS AUTOMATIC (tools/sfx_level.py) so all effects sound equally loud;
+     "trim_db" nudges one effect, "volume" overrides it - both only when the prompt asks.
+     dur defaults to the file length, max 1.0 s (the pre-trimmed kit files cash-register and danger
+     play in full). Overlapping SFX get the next audio track.
      Written between <!-- SFX:stickers --> and <!-- /SFX:stickers --> in index.html (markers are
      added before the end of #root if missing).
 
@@ -39,7 +46,14 @@ import sys
 
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfx_level  # noqa: E402
+import timeline_map  # noqa: E402
+
 SFX_MAX = 1.0
+KIT_DUR = {"sfx-cash-register.wav": 1.15, "sfx-danger.wav": 1.4}
+POP, POP_PAIR = "assets/audio/sfx-pop-1.wav", "assets/audio/sfx-pop-2.wav"
+UNDER_Y, UNDER_W, UNDER_LEFT, UNDER_RIGHT_EDGE = 1285, 260, 230, 840
 DEF_X = {"left": 70, "right": 558}
 DEF_Y = 1236
 HIGH_BOTTOM = 1110   # "high": whole box above the caption band (1135–1226)
@@ -76,12 +90,21 @@ def main(src, dst, index=None):
     data = json.load(open(src, encoding="utf8"))
     css, blocks, js, sfx = [], [], [], []
 
+    for s in data["stickers"]:
+        s["start"], s["end"] = timeline_map.resolve(s["start"]), timeline_map.resolve(s["end"])
+    for s in data["stickers"]:                       # default sound
+        if s.get("sfx") or s.get("preset", "fly-in") != "fly-in":
+            continue
+        first_of_pair = any(o is not s and s["start"] < o["start"] < s["end"] for o in data["stickers"])
+        s["sfx"] = POP_PAIR if first_of_pair else POP
+
     for i, s in enumerate(data["stickers"]):
         sid = s.get("id", str(i + 1))
         box, art = f"stk-{sid}", f"{sid}-art"
         st, en = round(s["start"], 2), round(s["end"], 2)
         preset = s.get("preset", "fly-in")
-        w = s.get("w", 330)
+        level = s.get("level")
+        w = s.get("w", UNDER_W if level == "under" else 330)
         h = s.get("h")
         if h is None:
             h = w
@@ -89,12 +112,17 @@ def main(src, dst, index=None):
                 iw, ih = Image.open(s["src"]).size
                 h = round(w * ih / iw)
         side = s.get("side") or ("right" if "x" in s and s["x"] + w / 2 > 540 else "left")
-        x = s.get("x", DEF_X[side])
-        level = s.get("level")
+        if level == "under":
+            x = s.get("x", {"left": UNDER_LEFT, "center": round(540 - w / 2),
+                            "right": UNDER_RIGHT_EDGE - w}[side])
+        else:
+            x = s.get("x", DEF_X[side])
         if "y" in s:
             y = s["y"]
         elif level == "high":
             y = HIGH_BOTTOM - h
+        elif level == "under":
+            y = min(UNDER_Y, BOTTOM - h)
         elif level == "low":
             y = min(DEF_Y + LOW_SHIFT, BOTTOM - h)
         else:
@@ -106,7 +134,7 @@ def main(src, dst, index=None):
 
         a = f"#{art}"
         if preset == "fly-in":
-            d = -1 if side == "left" else 1
+            d = 1 if side == "right" else -1
             js += [f"    // {sid}: fly-in from the {'left' if d < 0 else 'right'}",
                    f'    tl.fromTo("{a}", {{ x: {460 * d}, rotation: {35 * d}, scale: 0.8 }}, {{ x: 0, rotation: {6 * d}, scale: 1, duration: 0.42, ease: "back.out(1.7)" }}, {st});',
                    f'    tl.to("{a}", {{ rotation: {-4 * d}, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.42, 2)});',
@@ -121,18 +149,22 @@ def main(src, dst, index=None):
             sys.exit(f"unknown preset {preset!r} (fly-in | fly-across)")
 
         items = s.get("sfx") or []
+        if not items:
+            print(f"! sticker {sid} has no sound - every pop-in needs one")
         if isinstance(items, str):
             items = [{"src": items}]
         for k, it in enumerate(items):
             at = it.get("at", "start")
-            t = st if at == "start" else float(at)
+            t = st if at == "start" else timeline_map.resolve(at)
             ms = it.get("media_start", 0)
-            dur = round(it.get("dur", min(SFX_MAX, max(0.05, media_len(it["src"]) - ms))), 2)
+            longest = KIT_DUR.get(os.path.basename(it["src"]), SFX_MAX)
+            dur = round(it.get("dur", min(longest, max(0.05, media_len(it["src"]) - ms))), 2)
+            vol = it.get("volume") or sfx_level.volume(it["src"], ms, dur, it.get("trim_db", 0))
             attrs = f' data-media-start="{ms}"' if ms else ""
             if it.get("fade_out"):
                 attrs += f' data-fade-out="{it["fade_out"]}"'
             sfx.append((round(t, 2), dur, f'      <audio id="sfx-{sid}-{k + 1}" class="clip" src="{it["src"]}" data-start="{round(t, 2)}" '
-                        f'data-duration="{dur}"{attrs} data-track-index="{{lane}}" data-volume="{it.get("volume", 1)}"></audio>'))
+                        f'data-duration="{dur}"{attrs} data-track-index="{{lane}}" data-volume="{vol}"></audio>'))
 
     html = f"""<template>
   <style>
