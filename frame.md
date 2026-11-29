@@ -1,0 +1,118 @@
+---
+version: 2.0
+name: Reels — Frame
+description: >
+  Brand spec for vertical short-form video (TikTok / Reels / Shorts). Atoms are fixed:
+  yellow uppercase headline with heavy black outline near the top, white spoken-word captions
+  with a yellow active-word box, white-outlined stickers with fixed motion presets, clean cuts.
+  Content, hook and pacing come from each reel's prompt.
+unit: the frame — 1080×1920 (9:16) @ 30 fps
+principle: atoms are fixed · content comes from the prompt · timings come from the recording
+
+colors:
+  title: "#FFD400"
+  title-stroke: "#000000"
+  caption: "#FFFFFF"
+  caption-stroke: "#000000"
+  caption-active-box: "#FFEF00"
+  caption-active-text: "#111111"
+  sticker-outline: "#FFFFFF"
+
+typography:
+  title:
+    fontFamily: "Montserrat Black"   # assets/fonts/Montserrat-Black.ttf
+    weight: 900
+    upper: true
+    px: 100                          # ONE shared size for all standard titles: min(100, floor(918 / widest line incl. emoji))
+    lineHeight: 1.08
+    color: "title"
+    stroke: "8px outside, title-stroke (-webkit-text-stroke 16px + paint-order: stroke fill)"
+    shadow: "0 5px 8px rgba(0,0,0,0.40)"
+  title-big:
+    fontFamily: "Montserrat Black"
+    weight: 900
+    upper: true
+    sizing: "own size: longest line incl. emoji = 918px (85% of frame width)"
+    lineHeight: 1.08
+    color: "title"
+    stroke: "8px outside, title-stroke"
+    shadow: "0 5px 8px rgba(0,0,0,0.40)"
+  caption:
+    fontFamily: "Montserrat Bold"    # assets/fonts/Montserrat-Bold.ttf
+    weight: 700
+    px: 64
+    lineHeight: 1.15
+    color: "caption"
+    stroke: "3px outside, caption-stroke (-webkit-text-stroke 6px + paint-order; none on the active word)"
+    shadow: "0 3px 12px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.45) (none on the active word)"
+
+spacing:
+  title-top: "346px (18%) — top edge of the text box; text grows downward"
+  title-max-width: "918px (85%), centred on x=540"
+  caption-center-y: "1181px (61.5%)"
+  caption-band: "x 192–888 (696px), centred on x=540"
+  bottom-safe: "nothing important below y=1440 (bottom 25%); stickers may reach ~1580"
+  right-rail: "nothing right of x=888 below the titles (platform icons); titles are exempt"
+
+layers:
+  order: "footage (.shot) < stickers (z 20) < captions (z 30) < titles (z 31)"
+  shots: "one <div class=\"shot\" id=\"w-…\"> per cut (z-index grows with order), holding a timed <video class=\"clip\"> or still <img class=\"clip\">; zoom/shake animate the wrapper"
+  hosts: "full-length sub-compositions in index.html: #stickers (compositions/stickers.html, track 1, graphics, z 20), #captions (compositions/captions.html, track 6, captions, z 30), #titles (compositions/titles.html, track 7, graphics, z 31)"
+  audio: "voice-over track 2, music track 3, sticker SFX track 4+, title SFX track 8"
+
+components:
+  title:
+    typography: "{typography.title}, or {typography.title-big} for the hook (and the closing question if the prompt says)"
+    layout: "centred, max 2 lines, max 4 words per line, manual line breaks"
+    entry: "pop 0.2s — scale 0→1, opacity 0→1, back.out(2.2), transform-origin 50% 30%"
+    exit: "none — hard, on the nearest cut"
+    emoji: "Twemoji SVG <img> after the last line: one space, then 1em × 1em, margin-left 0.06em, vertical-align −0.12em, drop-shadow 0 5px 4px rgba(0,0,0,.4); never system emoji; max 2"
+  caption-group:
+    typography: "{typography.caption}"
+    layout: "centred on x=540 at {spacing.caption-center-y}; group width ≤ 696px"
+    words: "max 3; if wider than 696px show fewer words — never shift sideways, never shrink the font"
+    entry: "pop 0.1s — scale 0.88→1, back.out(2), exactly on the first word's start"
+    exit: "on the next group's start, or last word end + 0.35s"
+    active-word: "{colors.caption-active-box} box, radius 8px, padding 4px 14px 14px (extra bottom room for descenders/diacritics), text {colors.caption-active-text}"
+  sticker:
+    source: "PNG in assets/pictures/"
+    shapes:
+      cutout: "default — background removed, trim to alpha, fit 680×680, irregular round-joined white outline 14px baked in (tools/make_sticker.py)"
+      circle: "only when the prompt asks — photo kept with its background, square crop, circle 680px, same 14px outline (make_sticker.py --circle)"
+    shadow: "CSS drop-shadow 0 10px 14px rgba(0,0,0,.35)"
+    size: "box ~330px wide, height from the image; long thin objects to scale"
+    timing: "lands on the word it illustrates; on screen 1–1.5s"
+    placement: "default box top y=1236 (chin level), left x=70 or right x=558, beside the face; higher (whole box above the captions, bottom y=1110) or lower (y +150) only when the prompt explicitly says so; never over a face or the caption; box bottom above y=1580"
+    sound: "every sticker entrance has a sound effect"
+    motion:
+      fly-in: "default — from its side: x ∓460, rot ∓35°, scale 0.8 → x 0, rot ∓6°, scale 1, 0.42s back.out(1.7); sway to ±4° 0.6s sine.inOut; exit scale 0, rot ±20° 0.25s back.in(2) ending at the clip end"
+      fly-across: "only when the prompt asks — crosses the frame x −200→1180 with 1.5 turns (rot −30°→510°) over the whole clip, power1.inOut, on an arc (y 60 → −120 → 40, sine)"
+  punch-zoom:
+    values: "scale 1→1.15–1.16, 0.25–0.3s, power3.out, origin on the face (≈50% 38–45%), on the .shot wrapper"
+    rule: "max 2 per reel, only where the prompt places emphasis"
+  freeze:
+    values: "1.0s still from the source frame, holds the punch-zoom scale with a slow push (+0.04), no captions"
+    rule: "only where the prompt asks (punchline)"
+---
+
+# Reels — Frame
+
+## Overview
+
+Bold, readable, social-native look on real footage: naturally enhanced colour, clean hard cuts,
+a loud yellow headline at the top, white captions with the spoken word highlighted in yellow,
+cut-out stickers with a white border that fly in on the word they illustrate.
+
+## Do
+
+- Keep every standard title identical in style and size; only the text changes.
+- Anchor titles and stickers to events (a cut, a word, an animation), not to fixed seconds.
+- Keep captions centred; too wide → fewer words.
+- Use only the sticker motion presets (fly-in, fly-across); give every sticker a sound.
+
+## Don't
+
+- No speed-ups. Slow motion only when the prompt asks for it.
+- No cube/spin transitions, no fades to black, no static end card.
+- Nothing over faces, right of the icon rail (except titles) or in the bottom 25%.
+- No CSS filters on footage.
