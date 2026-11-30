@@ -10,12 +10,17 @@ Input JSON (reel timeline seconds):
   ]
 }
 
-Size rule (frame.md):
-- standard: ALL standard titles share one size = min(100, floor(918 / widest line of any standard title)).
-- big (hook, optionally the closing question): its own size, longest line = 918 px.
-- "px": 90 on a title overrides it (only where the prompt asks).
+Size rule (frame.md): fixed sizes, nothing is shrunk to fit.
+- standard: 100 px. big (hook, optionally the closing question): 130 px.
+- A line wider than 918 px wraps at a space; the text grows downward from y=346. Max 2 lines:
+  more is reported with "!" (shorten the text or re-break "lines").
+- A single word wider than 918 px is reported with "!" and the px that would fit: ask the user
+  for a smaller size for that title or another word. Never decide it yourself.
+- "px": 90 on a title overrides the size (only where the prompt or the user asks).
 Line width counts the text, then for each emoji a space (0.30 em) once + 1.06 em per emoji
 (1 em image + 0.06 em margin), exactly as rendered.
+--dry-run: print the line breaks, sizes and warnings only (no timeline_map.json needed, nothing written).
+Use it for the storyboard.
 Emoji: Twemoji codepoints, files assets/pictures/emoji-<code>.svg (tools/fetch_emoji.py), after the last line.
 A warning names any standard title that shrinks all the others (and the size they would have without it).
 start, end: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
@@ -25,6 +30,7 @@ in index.html (markers are added before the end of #root if missing). Volume is 
 
 Usage (from the HyperFrames project root):
   python -I tools/build_titles.py titles.json compositions/titles.html [index.html]
+  python -I tools/build_titles.py titles.json --dry-run
 """
 import json
 import math
@@ -40,9 +46,10 @@ import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
 FONT = "assets/fonts/Montserrat-Black.ttf"
-BASE = 100
+STD_PX = 100       # frame.md › typography.title.px
+BIG_PX = 130       # frame.md › typography.title-big.px
 MAXW = 918
-SHRINK_WARN = 0.85   # warn when one title makes the shared size < 85 % of what the next one allows
+MAX_LINES = 2
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
 
 
@@ -78,7 +85,7 @@ def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def main(src, dst, index=None):
+def main(src, dst=None, index=None, dry=False):
     data = json.load(open(src, encoding="utf8"))
     font = ImageFont.truetype(FONT, 1000)
     em = lambda s: font.getlength(s) / 1000.0
@@ -87,48 +94,61 @@ def main(src, dst, index=None):
         e = t.get("emoji") or []
         return [e] if isinstance(e, str) else e
 
-    def widest(t):
-        lines = [ln.upper() for ln in t["lines"]]
-        ws = []
-        for k, ln in enumerate(lines):
-            w = em(ln)
-            if k == len(lines) - 1 and emojis(t):
-                w += em(" ") + EMOJI_ADV * len(emojis(t))
-            ws.append(w)
-        return max(ws)
+    def wrap(t, px):
+        """Lines after auto-wrap at MAXW (the emoji stays on the last line) + warnings."""
+        tail = (em(" ") + EMOJI_ADV * len(emojis(t))) * px if emojis(t) else 0
+        out, warn = [], []
+        for ln in t["lines"]:
+            cur = []
+            for word in ln.upper().split():
+                if em(word) * px > MAXW:
+                    warn.append(f"word '{word}' is {em(word) * px:.0f}px at {px}px, wider than {MAXW}px - "
+                                f"ask the user: \"px\": {math.floor(MAXW / em(word))} for this title, or another word")
+                if cur and em(" ".join(cur + [word])) * px > MAXW:
+                    out.append(cur)
+                    cur = []
+                cur.append(word)
+            out.append(cur)
+        while len(out[-1]) > 1 and em(" ".join(out[-1])) * px + tail > MAXW:   # make room for the emoji
+            out.append([out[-1].pop()])
+            if len(out) > 1 and out[-2] == []:
+                out.pop(-2)
+        lines = [" ".join(w) for w in out]
+        if tail and em(lines[-1]) * px + tail > MAXW and len(out[-1]) == 1:
+            warn.append(f"'{lines[-1]}' + emoji is wider than {MAXW}px - ask the user: a smaller \"px\" or no emoji")
+        if len(lines) > MAX_LINES:
+            warn.append(f"{len(lines)} lines (max {MAX_LINES}): {' / '.join(lines)} - shorten the text or ask the user")
+        return lines, warn
 
     titles = data["titles"]
-    std = [widest(t) for t in titles if t.get("type", "standard") != "big"]
-    std_px = min([BASE] + [math.floor(MAXW / w) for w in std])
-    sized = sorted(((min(BASE, math.floor(MAXW / widest(t))), str(t.get("id", "?")), t)
-                    for t in titles if t.get("type", "standard") != "big"), key=lambda x: x[0])
-    for k in range(1, len(sized)):                 # outliers that pull the shared size down
-        if sized[k - 1][0] < SHRINK_WARN * sized[k][0]:
-            names = ", ".join(f"'{i}' ({' / '.join(t['lines'])}) allows {px}px" for px, i, t in sized[:k])
-            print(f"! long title(s) shrink all standard titles to {std_px}px: {names}; "
-                  f"without them the size would be {sized[k][0]}px - shorten or re-break the lines")
-            break
+    layout = {}
+    for i, t in enumerate(titles):
+        tid = "tt-" + t.get("id", str(i + 1))
+        big = t.get("type", "standard") == "big"
+        px = t.get("px") or (BIG_PX if big else STD_PX)
+        lines, warn = wrap(t, px)
+        layout[tid] = (px, lines)
+        print(f"  {tid}: {'big' if big else 'standard'} {px}px  {' / '.join(lines)}")
+        for w in warn:
+            print(f"! title {tid}: {w}")
+    if dry:
+        return
 
     blocks, js, sfx = [], [], []
     for i, t in enumerate(titles):
         tid = "tt-" + t.get("id", str(i + 1))
-        if t.get("px"):
-            px = t["px"]
-        elif t.get("type", "standard") == "big":
-            px = round(MAXW / widest(t), 1)
-        else:
-            px = std_px
-        lines = [esc(ln.upper()) for ln in t["lines"]]
+        px, lines = layout[tid]
+        lines = [esc(ln) for ln in lines]
         if emojis(t):
             lines[-1] += " " + "".join(f'<img class="em" src="assets/pictures/emoji-{c}.svg" alt="" />' for c in emojis(t))
         inner = "<br />".join(f'<span class="ln">{ln}</span>' for ln in lines)
         st, en = timeline_map.resolve(t["start"]), timeline_map.resolve(t["end"])
         blocks.append(
-            f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 2)}">'
+            f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 4)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')
         js.append(f'    tl.fromTo("#{tid}-in", {{ scale: 0, opacity: 0 }}, {{ scale: 1, opacity: 1, duration: 0.2, ease: "back.out(2.2)" }}, {st});')
         if t.get("sfx"):
-            vol = t.get("sfx_volume") or sfx_level.volume(
+            vol = t["sfx_volume"] if "sfx_volume" in t else sfx_level.volume(
                 t["sfx"], 0, min(1.0, media_len(t["sfx"])), t.get("sfx_trim_db", 0))
             sfx.append((f"sfx-{tid}", t["sfx"], st, vol))
 
@@ -157,11 +177,14 @@ def main(src, dst, index=None):
   </script>
 </template>
 """
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     open(dst, "w", encoding="utf8").write(html)
-    print(f"{len(titles)} titles, standard {std_px}px -> {dst}")
+    print(f"{len(titles)} titles -> {dst}")
     if index:
         write_sfx(index, "titles", sfx)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
+    args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    main(*args[:3], dry="--dry-run" in sys.argv)

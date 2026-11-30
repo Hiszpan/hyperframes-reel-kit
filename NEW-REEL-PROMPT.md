@@ -8,12 +8,13 @@ HOOK
 <shot, text, title (big), sound, effect>
 
 SCRIPT
-1. “<words>” — <what's on screen> — sticker: <file from pictures/ [· fly-across] [· left|right] [· higher|lower] [· round] | none> — title: <“TEXT” + emoji, standard|big, when | none>
+1. “<words>” — <what's on screen> — sticker: <file from pictures/ [· fly-across] [· left|right] [· higher|lower|under captions] [· round] | none> — title: <“TEXT” + emoji, standard|big, when | none>
 2. …
 N. Ending: <what>
 
 CUTS
 - <file>: <what to cut out / where to start>
+- (opt.) A range that cuts a sentence in half: <ask (default) | extend to the end of the sentence | keep the range>
 
 MUSIC AND SFX
 - <file from audio/>: <where, how loud>

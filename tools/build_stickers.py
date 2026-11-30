@@ -5,7 +5,7 @@ Input JSON (reel timeline seconds):
   "stickers": [
     {"id": "grapes", "src": "assets/pictures/grapes.png", "start": 5.12, "end": 6.62, "side": "left",
      "sfx": "assets/audio/sfx-cash-register.wav"},
-    {"id": "steak", "src": "assets/pictures/sticker-emoji-1f969.png", "start": "F@5.40", "end": "F@5.40+1.4",
+    {"id": "steak", "src": "assets/pictures/sticker-emoji-1f969.png", "start": "F@5.40",
      "level": "under", "side": "right"},
     {"id": "bottle", "src": "assets/pictures/bottle.png", "start": 8.6, "end": 10.0, "preset": "fly-across",
      "x": 0, "y": 1040, "w": 100, "h": 330,
@@ -17,14 +17,22 @@ Presets ("preset"):
   fly-in      (default) flies in from its side, 0.42 s back.out(1.7) to a slight tilt, sways 0.6 s,
               scales out 0.25 s back.in(2) at its end.
   fly-across  crosses the frame left→right on an arc with 1.5 turns over the whole clip.
-Position (all optional — leave them out for the default):
-  side   "left" | "right" ("center" with level "under")  (default: from x, else "left")
-  x, y   top-left of the sticker box in px. Defaults: left x=70, right x=558, y=1236 (chin level).
-  level  "high" (whole box above the captions, bottom at y=1110) | "low" (y +150, bottom kept above
-         y=1580) | "under" (centred under the captions: top y=1285, w 260, left x=230 / center /
-         right edge 840) — only when the prompt asks for it. An explicit y wins over level.
-  w, h   box size; w default 330 (260 with "under"), h default from the image aspect.
+Position and size (all optional — leave them out for the default). The image is FITTED into the
+level's box (keeps its aspect: wide images get wider, tall ones narrower) and never moved up into
+the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for):
+  level    default: box 330×320, top y=1260 (just under the captions, chin level)
+           "high":  box 330×330, bottom y=1100 (whole box above the captions)
+           "low":   box 330×320, bottom y=1580
+           "under": box 500×260, top y=1285, under the captions; left x=230 / center / right edge 840
+           (high / low / under only when the prompt asks for it)
+  side     "left" | "right" ("center" with level "under")  (default: from x, else "left")
+           default x: left 70, right edge 888 (right of 888 is the platform icon rail)
+  x, y     top-left of the box in px; an explicit y wins over level
+  w, h     explicit size (only when asked); one of them alone -> the other from the image aspect
+  A box that still reaches into the caption band (explicit x/y/w/h) is reported with "!".
 start, end, at: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
+end      optional: default start + 1.5 s, or the first cut between start + 1.0 and start + 1.5
+         (cuts from timeline_map.json). A fly-in on screen < 1.0 or > 1.6 s is reported with "!".
 sfx: every sticker has one. Omitted on a fly-in -> assets/audio/sfx-pop-1.wav, or sfx-pop-2.wav for the
      first of two stickers that are on screen together. fly-across has no default.
      A path (plays at start) or a list of {src, at ("start"|time), media_start, dur, fade_out,
@@ -51,14 +59,31 @@ import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
 SFX_MAX = 1.0
-KIT_DUR = {"sfx-cash-register.wav": 1.15, "sfx-danger.wav": 1.4}
+KIT_DUR = {"sfx-cash-register.wav": 1.15, "sfx-danger.wav": 1.33}
 POP, POP_PAIR = "assets/audio/sfx-pop-1.wav", "assets/audio/sfx-pop-2.wav"
-UNDER_Y, UNDER_W, UNDER_LEFT, UNDER_RIGHT_EDGE = 1285, 260, 230, 840
-DEF_X = {"left": 70, "right": 558}
-DEF_Y = 1236
-HIGH_BOTTOM = 1110   # "high": whole box above the caption band (1135–1226)
-LOW_SHIFT = 150
-BOTTOM = 1580
+CAP_TOP, CAP_BOTTOM, CAP_LEFT, CAP_RIGHT = 1135, 1227, 192, 888   # caption row incl. the active-word box
+LEVELS = {                      # max box (w, h) and vertical anchor
+    None:    {"box": (330, 320), "top": 1260},
+    "high":  {"box": (330, 330), "bottom": 1100},
+    "low":   {"box": (330, 320), "bottom": 1580},
+    "under": {"box": (500, 260), "top": 1285},
+}
+DEF_LEFT, DEF_RIGHT_EDGE = 70, 888
+UNDER_LEFT, UNDER_RIGHT_EDGE = 230, 840
+DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6
+
+
+def rise(w, h):
+    """How far a fly-in reaches past its box: 6° tilt + back.out scale overshoot (~1.02)."""
+    return 0.06 * w + 0.015 * h
+
+
+def cuts():
+    try:
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            return json.load(fh).get("cuts", [])
+    except (OSError, ValueError):
+        return []
 
 
 def media_len(path, default=1.0):
@@ -90,46 +115,58 @@ def main(src, dst, index=None):
     data = json.load(open(src, encoding="utf8"))
     css, blocks, js, sfx = [], [], [], []
 
+    cut_list = cuts()
     for s in data["stickers"]:
-        s["start"], s["end"] = timeline_map.resolve(s["start"]), timeline_map.resolve(s["end"])
-    for s in data["stickers"]:                       # default sound
+        s["start"] = timeline_map.resolve(s["start"])
+        if "end" in s:
+            s["end"] = timeline_map.resolve(s["end"])
+        else:
+            s["end"] = next((c for c in cut_list if s["start"] + DUR_MIN <= c <= s["start"] + DUR),
+                            timeline_map.snap(s["start"] + DUR))
+    stk = data["stickers"]
+    for i, s in enumerate(stk):                      # default sound
         if s.get("sfx") or s.get("preset", "fly-in") != "fly-in":
             continue
-        first_of_pair = any(o is not s and s["start"] < o["start"] < s["end"] for o in data["stickers"])
+        # first of two on screen together; with equal starts the earlier one in the list
+        first_of_pair = any(s["start"] < o["start"] < s["end"] or (o["start"] == s["start"] and j > i)
+                            for j, o in enumerate(stk) if j != i)
         s["sfx"] = POP_PAIR if first_of_pair else POP
 
     for i, s in enumerate(data["stickers"]):
         sid = s.get("id", str(i + 1))
         box, art = f"stk-{sid}", f"{sid}-art"
-        st, en = round(s["start"], 2), round(s["end"], 2)
+        st, en = s["start"], s["end"]
         preset = s.get("preset", "fly-in")
         level = s.get("level")
-        w = s.get("w", UNDER_W if level == "under" else 330)
-        h = s.get("h")
-        if h is None:
-            h = w
-            if os.path.exists(s["src"]):
-                iw, ih = Image.open(s["src"]).size
-                h = round(w * ih / iw)
+        if level not in LEVELS:
+            sys.exit(f"sticker {sid}: unknown level {level!r} (high | low | under)")
+        lv = LEVELS[level]
+        iw, ih = Image.open(s["src"]).size if os.path.exists(s["src"]) else (1, 1)
+        if "w" in s and "h" in s:
+            w, h = s["w"], s["h"]
+        elif "w" in s:
+            w, h = s["w"], round(s["w"] * ih / iw)
+        elif "h" in s:
+            w, h = round(s["h"] * iw / ih), s["h"]
+        else:                                        # fit into the level's box
+            k = min(lv["box"][0] / iw, lv["box"][1] / ih)
+            w, h = round(iw * k), round(ih * k)
         side = s.get("side") or ("right" if "x" in s and s["x"] + w / 2 > 540 else "left")
         if level == "under":
             x = s.get("x", {"left": UNDER_LEFT, "center": round(540 - w / 2),
                             "right": UNDER_RIGHT_EDGE - w}[side])
         else:
-            x = s.get("x", DEF_X[side])
-        if "y" in s:
-            y = s["y"]
-        elif level == "high":
-            y = HIGH_BOTTOM - h
-        elif level == "under":
-            y = min(UNDER_Y, BOTTOM - h)
-        elif level == "low":
-            y = min(DEF_Y + LOW_SHIFT, BOTTOM - h)
-        else:
-            y = DEF_Y
+            x = s.get("x", DEF_LEFT if side == "left" else DEF_RIGHT_EDGE - w)
+        y = s["y"] if "y" in s else (lv["top"] if "top" in lv else lv["bottom"] - h)
+        if preset == "fly-in":
+            r = rise(w, h)
+            if x < CAP_RIGHT and x + w > CAP_LEFT and y - r < CAP_BOTTOM and y + h + r > CAP_TOP:
+                print(f"! sticker {sid}: box {x},{y} {w}x{h} reaches into the caption band (y {CAP_TOP}-{CAP_BOTTOM})")
+            if not DUR_MIN <= en - st <= DUR_MAX:
+                print(f"! sticker {sid}: on screen {en - st:.2f} s (rule 1-1.5 s)")
         css.append(f'    #{box} {{ left: {x}px; top: {y}px; width: {w}px; height: {h}px; }}')
         blocks.append(
-            f'    <div id="{box}" class="stk clip" data-start="{st}" data-duration="{round(en - st, 2)}" data-layout-ignore>\n'
+            f'    <div id="{box}" class="stk clip" data-start="{st}" data-duration="{round(en - st, 4)}" data-layout-ignore>\n'
             f'      <div id="{art}" class="art"><img src="{s["src"]}" alt="" /></div>\n    </div>')
 
         a = f"#{art}"
@@ -137,14 +174,14 @@ def main(src, dst, index=None):
             d = 1 if side == "right" else -1
             js += [f"    // {sid}: fly-in from the {'left' if d < 0 else 'right'}",
                    f'    tl.fromTo("{a}", {{ x: {460 * d}, rotation: {35 * d}, scale: 0.8 }}, {{ x: 0, rotation: {6 * d}, scale: 1, duration: 0.42, ease: "back.out(1.7)" }}, {st});',
-                   f'    tl.to("{a}", {{ rotation: {-4 * d}, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.42, 2)});',
-                   f'    tl.to("{a}", {{ scale: 0, rotation: {-20 * d}, duration: 0.25, ease: "back.in(2)" }}, {round(en - 0.29, 2)});']
+                   f'    tl.to("{a}", {{ rotation: {-4 * d}, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.42, 4)});',
+                   f'    tl.to("{a}", {{ scale: 0, rotation: {-20 * d}, duration: 0.25, ease: "back.in(2)" }}, {round(max(en - 0.29, st + 1.02), 4)});']
         elif preset == "fly-across":
             dur = round(max(0.6, en - st - 0.1), 2)
             js += [f"    // {sid}: fly-across on an arc with rotation",
                    f'    tl.fromTo("{a}", {{ x: -200, rotation: -30 }}, {{ x: 1180, rotation: 510, duration: {dur}, ease: "power1.inOut" }}, {st});',
                    f'    tl.fromTo("{a}", {{ y: 60 }}, {{ y: -120, duration: {round(dur / 2, 2)}, ease: "sine.out" }}, {st});',
-                   f'    tl.to("{a}", {{ y: 40, duration: {round(dur / 2, 2)}, ease: "sine.in" }}, {round(st + dur / 2, 2)});']
+                   f'    tl.to("{a}", {{ y: 40, duration: {round(dur / 2, 2)}, ease: "sine.in" }}, {round(st + dur / 2, 4)});']
         else:
             sys.exit(f"unknown preset {preset!r} (fly-in | fly-across)")
 
@@ -159,7 +196,7 @@ def main(src, dst, index=None):
             ms = it.get("media_start", 0)
             longest = KIT_DUR.get(os.path.basename(it["src"]), SFX_MAX)
             dur = round(it.get("dur", min(longest, max(0.05, media_len(it["src"]) - ms))), 2)
-            vol = it.get("volume") or sfx_level.volume(it["src"], ms, dur, it.get("trim_db", 0))
+            vol = it["volume"] if "volume" in it else sfx_level.volume(it["src"], ms, dur, it.get("trim_db", 0))
             attrs = f' data-media-start="{ms}"' if ms else ""
             if it.get("fade_out"):
                 attrs += f' data-fade-out="{it["fade_out"]}"'
@@ -184,6 +221,7 @@ def main(src, dst, index=None):
   </script>
 </template>
 """
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     open(dst, "w", encoding="utf8").write(html)
     print(f"{len(data['stickers'])} stickers -> {dst}")
 
@@ -201,4 +239,5 @@ def main(src, dst, index=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
     main(*sys.argv[1:4])

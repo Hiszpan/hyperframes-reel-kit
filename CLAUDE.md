@@ -24,8 +24,11 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 
 1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames.
 2. **Storyboard as a table** (time · exact words · what's on screen · title · sticker + preset · SFX) + differences from the prompt. **No render until approved.**
+   - Times come from `build_timeline.py timeline.json --dry-run` (real reel times after pause removal, word times, cut pauses), title line breaks from `build_titles.py titles.json --dry-run`. No estimates.
+   - Every `!` shot longer than 3 s: propose b-roll or a jump cut. Every `!` title (more than 2 lines, a word wider than 918 px): ask — shorter text, another word, or a smaller `px` for that title.
    - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
 3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
+   - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
 5. Render after approval. Then measure shot lengths and mix loudness.
 
@@ -33,10 +36,10 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 
 | Step | Command |
 |---|---|
-| Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` |
+| Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` (storyboard: `--dry-run`) |
 | Captions | `python -I tools/build_captions.py words.json compositions/captions.html` |
 | Title emoji | `python -I tools/fetch_emoji.py 1f347 🇬🇪` → `assets/pictures/emoji-<code>.svg` |
-| Titles | `python -I tools/build_titles.py titles.json compositions/titles.html index.html` |
+| Titles | `python -I tools/build_titles.py titles.json compositions/titles.html index.html` (storyboard: `titles.json --dry-run`) |
 | Sticker from PNG | `python -I tools/make_sticker.py references/pictures/x.png assets/pictures/x.png` (round: `--circle`) |
 | Emoji stickers | `python -I tools/make_emoji_sticker.py 26a0 1f969` → `assets/pictures/sticker-emoji-<code>.png` |
 | Rating card | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
@@ -51,6 +54,7 @@ The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX betw
 - No speed-ups. Slow-mo only when the prompt asks for it: from a higher-fps original, pre-rendered with interpolation (`setpts`, `minterpolate`), not `data-playback-rate` on a 30 fps proxy.
 - Zoom/shake on the `.shot` wrapper, not on `<video class="clip">`.
 - Freeze-frame grabs → `assets/pictures/`: `select='gte(t\,X)'` (not `-ss` + the `fps` filter).
+- Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
 - Whisper timings are ±0.1–0.3 s: confirm cut boundaries against the loudness envelope.
 - Check `hyperframes history` before editing, because the user may be editing in Studio in parallel.
 
@@ -64,15 +68,16 @@ The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX betw
 ## Titles
 
 - Text, type (`standard` / `big`) and entry moment come from the prompt. `big` = hook, optionally the closing question.
-- All `standard` titles share one size calculated by `build_titles.py` (widest line incl. emoji ≤ 918 px). Don't set `px` by hand unless asked.
+- Fixed sizes from `frame.md`: `standard` 100 px, `big` 130 px. A line wider than 918 px wraps down (max 2 lines). Nothing is shrunk automatically: a title over 2 lines or a word wider than 918 px is a `!` from `build_titles.py` — ask (shorter text, another word, or `px` for that one title). Don't set `px` by hand unless asked.
 - Entry on a word or a cut, hard exit on the nearest cut.
 
 ## Stickers
 
-- Motion: `fly-in` (default, flies in from the side). `fly-across` (arc fly-by with rotation) only when the prompt asks for it.
+- Motion: `fly-in` (default, flies in from the side). `fly-across` (arc fly-by with rotation) only when the prompt asks for it; it has no default sound — use a swish/whoosh from the prompt or `media-use resolve --type sfx`.
 - Default position: beside the face, at chin level, left or right side depending on the framing. `level: high|low` only when the prompt explicitly says “higher”/“lower”. Never over a face or a caption.
 - Default shape: background removed + irregular white outline. A round one from a photo without cutting out (`make_sticker.py --circle`) only on request.
-- Lands on the word it illustrates. On screen 1–1.5 s.
+- Lands on the word it illustrates. On screen 1–1.5 s: leave `end` out (default start + 1.5 s, or the first cut in 1.0–1.5 s).
+- Size: the image is fitted into the level's box (`frame.md › sticker`); don't set `w`/`h` unless asked. Never in the caption band: a `!` from `build_stickers.py` about it must be fixed.
 - Emoji stickers: `make_emoji_sticker.py` (same white outline). Under the captions (`"level": "under"`) when the prompt asks for it.
 
 ## Source kit
@@ -84,7 +89,7 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 
 - Speech: **−12 LUFS integrated, ≤ −1 dBTP** (gain + limiter, iterative measurement).
 - Music: solo (hook without speech) approx. ×0.85, under speech approx. ×0.2, 0.3 s transition (`data-automation` automation). Cut the music before the punchline if the prompt points to one.
-- SFX always below the voice. Exception: the hook whoosh.
+- SFX always below the voice. Exception: the hook whoosh — volume from `sfx_level.py` +6 dB (`trim_db: 6`, or ×2 on the printed volume for a hand-placed `<audio>`).
 - **Everything that pops in or flies in gets a sound effect**: stickers, emoji, cards and any other animated element (titles only when the prompt asks).
 - **One loudness for all of them, measured per reel**: don't set volumes by hand. `build_stickers.py` / `build_titles.py` compute them from each file (`tools/sfx_level.py`); for an `<audio>` you place yourself, run `python -I tools/sfx_level.py <file>` and use the printed volume. Change a single one (`trim_db`) only when asked. Continuous beds (sizzle, rain, street noise) are not pop-in effects: set them by ear, well under the voice.
 

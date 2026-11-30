@@ -23,9 +23,18 @@ def to_reel(tmap, seg, src_t):
     return pieces[-1]["end"]
 
 
+FPS = 30
+
+
+def snap(t):
+    """Round to the nearest frame, so an exit on a cut never shows one frame of the next shot."""
+    return round(round(float(t) * FPS) / FPS, 4)
+
+
 def resolve(value, tmap=None):
+    """Reel seconds, snapped to a frame."""
     if isinstance(value, (int, float)):
-        return round(float(value), 2)
+        return snap(value)
     m = _PAT.match(str(value).strip())
     if not m:
         raise SystemExit(f"bad time anchor {value!r} (use 12.5, \"B@11.5\", \"B.start\", \"B.end-1\")")
@@ -36,4 +45,4 @@ def resolve(value, tmap=None):
     if seg not in tmap["segments"]:
         raise SystemExit(f"unknown segment {seg!r} in anchor {value!r}")
     t = to_reel(tmap, seg, float(src_t)) if src_t else tmap["segments"][seg][edge]
-    return round(t + float(off or 0), 2)
+    return snap(t + float(off or 0))

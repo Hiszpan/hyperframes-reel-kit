@@ -28,15 +28,19 @@ def measure(path, start=0.0, dur=None):
     cmd = ["ffmpeg", "-v", "error", "-ss", str(start)]
     if dur:
         cmd += ["-t", str(dur)]
-    cmd += ["-i", path, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"]
+    ch = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
+                             "-of", "csv=p=0", path], capture_output=True, text=True, check=True).stdout.strip() or 1)
+    cmd += ["-i", path, "-ar", str(RATE), "-f", "f32le", "-"]   # native channels, no up/downmix gain
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    a = np.frombuffer(raw, np.float32).astype(float)
-    if not len(a) or not np.abs(a).max():
+    st = np.frombuffer(raw, np.float32).astype(float)
+    st = st[:len(st) // ch * ch].reshape(-1, ch)
+    if not len(st) or not np.abs(st).max():
         raise ValueError(f"no sound in {path} (start {start}, dur {dur})")
-    a = np.pad(a, (0, max(0, WIN - len(a))))
-    c = np.concatenate([[0.0], np.cumsum(a * a)])
+    # mean channel energy and sample peak; no -ac (ffmpeg up/downmix adds ±3 dB: L+R at 0.707)
+    e = np.pad((st * st).mean(axis=1), (0, max(0, WIN - len(st))))
+    c = np.concatenate([[0.0], np.cumsum(e)])
     rms = np.sqrt(((c[WIN:] - c[:-WIN]) / WIN).max())
-    return 20 * np.log10(rms), 20 * np.log10(np.abs(a).max())
+    return 20 * np.log10(rms), 20 * np.log10(np.abs(st).max())
 
 
 def volume(path, start=0.0, dur=None, trim_db=0.0):

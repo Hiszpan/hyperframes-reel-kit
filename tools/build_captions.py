@@ -7,11 +7,13 @@ Input JSON (reel timeline seconds), groups already chosen by meaning (max 3 word
 }
 Groups wider than 696 px (Montserrat Bold 64 + box padding) are split into fewer words,
 so captions always stay centred and clear of the TikTok icon rail.
+A word longer than 0.7 s is reported with "!" (usually a stretched Whisper timing).
 
 Usage (from the HyperFrames project root):
   python -I tools/build_captions.py words.json compositions/captions.html
 """
 import json
+import os
 import sys
 
 from PIL import ImageFont
@@ -21,6 +23,7 @@ SIZE = 64
 MAXW = 696           # caption band 192..888, centred on x=540
 PAD = 32             # .w padding 14+14 + margin 2+2
 TAIL = 0.35          # hold after last word
+LONG_WORD = 0.7      # longer words are usually a Whisper timing error
 SH = "0 3px 12px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.45)"
 
 
@@ -29,6 +32,11 @@ def main(src, dst):
     font = ImageFont.truetype(FONT, SIZE)
     width = lambda ws: sum(font.getlength(w[0]) + PAD for w in ws)
 
+    for g in data["groups"]:
+        for w in g:
+            if w[2] - w[1] > LONG_WORD:
+                print(f"! word '{w[0]}' at {w[1]:.2f} s lasts {w[2] - w[1]:.2f} s - check it against the speech "
+                      f"(Whisper may have stretched it; fix with \"words\" in the segment of timeline.json)")
     groups = []
     for g in data["groups"]:
         cur = []
@@ -95,9 +103,11 @@ def main(src, dst):
   </script>
 </template>
 """
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     open(dst, "w", encoding="utf8").write(html)
     print(f"{len(groups)} groups ->", " | ".join(" ".join(w[0] for w in g) for g in groups))
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
     main(sys.argv[1], sys.argv[2])

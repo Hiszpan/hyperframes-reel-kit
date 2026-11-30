@@ -23,7 +23,7 @@ typography:
     fontFamily: "Montserrat Black"   # assets/fonts/Montserrat-Black.ttf
     weight: 900
     upper: true
-    px: 100                          # ONE shared size for all standard titles: min(100, floor(918 / widest line incl. emoji))
+    px: 100                          # fixed for every standard title; never shrunk to fit (lines wrap instead)
     lineHeight: 1.08
     color: "title"
     stroke: "8px outside, title-stroke (-webkit-text-stroke 16px + paint-order: stroke fill)"
@@ -32,7 +32,7 @@ typography:
     fontFamily: "Montserrat Black"
     weight: 900
     upper: true
-    sizing: "own size: longest line incl. emoji = 918px (85% of frame width)"
+    px: 130                          # fixed for every big title (hook, closing question)
     lineHeight: 1.08
     color: "title"
     stroke: "8px outside, title-stroke"
@@ -56,14 +56,14 @@ spacing:
 
 layers:
   order: "footage (.shot) < stickers (z 20) < captions (z 30) < titles (z 31)"
-  shots: "one <div class=\"shot\" id=\"w-…\"> per cut (z-index grows with order), holding a timed <video class=\"clip\"> or still <img class=\"clip\">; zoom/shake animate the wrapper"
-  hosts: "full-length sub-compositions in index.html: #stickers (compositions/stickers.html, track 1, graphics, z 20), #captions (compositions/captions.html, track 6, captions, z 30), #titles (compositions/titles.html, track 7, graphics, z 31)"
+  shots: "one <div class=\"shot\" id=\"w-…\"> per cut (all z-index 1; hand-placed freeze frames / slow-mo shots 2–19), holding a timed <video class=\"clip\"> or still <img class=\"clip\">; zoom/shake animate the wrapper"
+  hosts: "full-length sub-compositions in index.html: #stickers (compositions/stickers.html, track 1, data-track-kind=\"graphics\", z 20), #captions (compositions/captions.html, track 6, data-track-kind=\"captions\", z 30), #titles (compositions/titles.html, track 7, data-track-kind=\"graphics\", z 31). Each: <div id=\"stickers\" data-track-kind=\"graphics\" data-composition-id=\"stickers\" data-composition-src=\"compositions/stickers.html\" data-start=\"0\" data-duration=\"…\" data-track-index=\"1\" data-width=\"1080\" data-height=\"1920\" style=\"position: absolute; inset: 0; z-index: 20\"></div>"
   audio: "voice-over track 2, music track 3, sticker SFX track 4+, title SFX track 8"
 
 components:
   title:
     typography: "{typography.title}, or {typography.title-big} for the hook (and the closing question if the prompt says)"
-    layout: "centred, max 2 lines, max 4 words per line, manual line breaks"
+    layout: "centred, max 2 lines; a line wider than 918px (incl. emoji) wraps at a space (build_titles.py), the text grows down from y=346; a single word wider than 918px is not shrunk automatically: ask for a smaller px for that title or another word"
     entry: "pop 0.2s — scale 0→1, opacity 0→1, back.out(2.2), transform-origin 50% 30%"
     exit: "none — hard, on the nearest cut"
     emoji: "Twemoji SVG <img> after the last line: one space, then 1em × 1em, margin-left 0.06em, vertical-align −0.12em, drop-shadow 0 5px 4px rgba(0,0,0,.4); never system emoji; max 2"
@@ -81,9 +81,9 @@ components:
       circle: "only when the prompt asks — photo kept with its background, square crop, circle 680px, same 14px outline (make_sticker.py --circle)"
     shadow: "CSS drop-shadow 0 10px 14px rgba(0,0,0,.35)"
     emoji: "Twemoji rasterised and given the same 14px outline (tools/make_emoji_sticker.py); rating card: tools/make_rating_card.py"
-    size: "box ~330px wide (260px under the captions), height from the image; long thin objects to scale"
-    timing: "lands on the word it illustrates; on screen 1–1.5s"
-    placement: "default box top y=1236 (chin level), left x=70 or right x=558, beside the face; higher (whole box above the captions, bottom y=1110) or lower (y +150) only when the prompt explicitly says so; never over a face or the caption; box bottom above y=1580. under the captions (level under, only when the prompt asks): top y=1285, left x=230 / centred / right edge x=840; two at once use left and right"
+    size: "image fitted into the level's box, aspect kept (wide images wider, tall ones narrower): default and low 330×320, high 330×330, under 500×260; explicit w/h only on request"
+    timing: "lands on the word it illustrates; on screen 1–1.5s (default end: start + 1.5s, or the first cut between +1.0 and +1.5s)"
+    placement: "caption band y 1135–1227 is never entered, including the fly-in tilt and overshoot (a too-tall image is fitted smaller, never moved up). default box top y=1260 (chin level), left x=70 or right edge x=888, beside the face; higher (box bottom y=1100) or lower (box bottom y=1580) only when the prompt explicitly says so; never over a face. under the captions (level under, only when the prompt asks): top y=1285, left x=230 / centred / right edge x=840; two at once use left and right"
     sound: "every pop-in or fly-in has a sound effect, all at one automatically measured loudness; default sfx-pop-1, first of a simultaneous pair sfx-pop-2"
     motion:
       fly-in: "default — from its side: x ∓460, rot ∓35°, scale 0.8 → x 0, rot ∓6°, scale 1, 0.42s back.out(1.7); sway to ±4° 0.6s sine.inOut; exit scale 0, rot ±20° 0.25s back.in(2) ending at the clip end"

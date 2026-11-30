@@ -32,9 +32,13 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
 shot shorter than "min_shot". In noisy recordings pauses may not be detected: check the report.
+Every cut pause and every shot longer than 3 s (propose b-roll or a jump cut) is reported.
+
+--dry-run: analyse the pauses and print the reel times (segments, shots, cut pauses, caption groups
+with word times) without making proxies or writing anything. Use it for the storyboard.
 
 Usage (from the HyperFrames project root):
-  python -I tools/build_timeline.py timeline.json [--force]
+  python -I tools/build_timeline.py timeline.json [--force | --dry-run]
 """
 import hashlib
 import html as htmllib
@@ -56,6 +60,7 @@ GRADE = {"preset": None, "intensity": 1,
          "adjust": {"contrast": 0.1, "highlights": -0.15, "shadows": 0.1, "vibrance": 0.2, "temperature": 0.04},
          "colorSpace": "rec709"}          # brand auto-enhance (CLAUDE.md › Colour)
 PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
+LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
 def frame(t):
@@ -85,7 +90,7 @@ def runs(mask):
         i = j
 
 
-def split_pauses(path, seg, cfg, notes):
+def split_pauses(path, seg, cfg, notes, removed):
     """Source pieces [(in, out)] of a segment with its pauses removed."""
     a, b = seg["in"], seg["out"]
     if not seg.get("cut_pauses", True):
@@ -118,9 +123,19 @@ def split_pauses(path, seg, cfg, notes):
             notes.append(f"{seg['id']}: pause {s:.2f}-{e:.2f} kept (shot would be < {cfg['min_shot']} s)")
             continue
         pieces.append((round(start, 3), round(cut_a, 3)))
+        removed.append(f"{seg['id']}: silence {s:.2f}-{e:.2f} ({e - s:.2f} s), cut {cut_a:.2f}-{cut_b:.2f} "
+                       f"({cut_b - cut_a:.2f} s, source time)")
         start = cut_b
     pieces.append((round(start, 3), round(b, 3)))
     return pieces
+
+
+def fix_word(fix, text):
+    """Apply "fix" to a whole word; punctuation around it ("teh," "(teh") is kept."""
+    if text in fix:
+        return fix[text]
+    lead, core, tail = re.match(r"^(\W*)(.*?)(\W*)$", text).groups()
+    return lead + fix[core] + tail if core in fix else text
 
 
 def captions(spec, tmap):
@@ -145,9 +160,9 @@ def captions(spec, tmap):
             words = [w for w in cache[path] if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
         cur = []
         for text, s, e in words:
-            text = fix.get(text, text)
-            rs = round(timeline_map.to_reel(tmap, seg["id"], s), 2)
-            re_ = round(max(rs + 0.05, timeline_map.to_reel(tmap, seg["id"], e)), 2)
+            text = fix_word(fix, text)
+            rs = frame(timeline_map.to_reel(tmap, seg["id"], s))
+            re_ = frame(max(rs + 0.05, timeline_map.to_reel(tmap, seg["id"], e)))
             if cur and rs - cur[-1][2] > 0.5:
                 groups.append(cur)
                 cur = []
@@ -182,12 +197,12 @@ def put_block(page, tag, body, old_hash, force):
 
 
 def main(argv):
-    force = "--force" in argv
+    force, dry = "--force" in argv, "--dry-run" in argv
     src = next(a for a in argv if not a.startswith("--"))
     with open(src, encoding="utf8") as fh:
         spec = json.load(fh)
     cfg = {**PAUSES, **spec.get("pauses", {})}
-    clips, notes = spec["clips"], []
+    clips, notes, removed = spec["clips"], [], []
     old = {}
     if os.path.exists(timeline_map.MAP):
         with open(timeline_map.MAP, encoding="utf8") as fh:
@@ -201,7 +216,7 @@ def main(argv):
             parts, clip = [(0.0, seg["silence"])], None
         else:
             clip = seg["clip"]
-            parts = split_pauses(clips[clip], seg, cfg, notes)
+            parts = split_pauses(clips[clip], seg, cfg, notes, removed)
         for a, b in parts:
             d = frame(b - a)
             tmap["pieces"].append({"seg": sid, "clip": clip, "in": a, "start": frame(t), "end": frame(t + d)})
@@ -210,8 +225,12 @@ def main(argv):
     total = t
 
     # shots, then b-roll windows cut into them
-    shots = [(f"{p['seg'].lower()}{i}", p["clip"], p["start"], p["end"], p["in"])
-             for i, p in enumerate(tmap["pieces"]) if p["clip"]]
+    shots, per_seg = [], {}                      # ids count within a segment: a0, a1, b0 ...
+    for p in tmap["pieces"]:
+        if p["clip"]:
+            k = per_seg.get(p["seg"], 0)
+            per_seg[p["seg"]] = k + 1
+            shots.append((f"{p['seg'].lower()}{k}", p["clip"], p["start"], p["end"], p["in"]))
     for br in spec.get("broll", []):
         st, en = (frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to"))
         cut = []
@@ -232,8 +251,26 @@ def main(argv):
         covered = max(covered, b)
         if b - a < cfg["min_shot"]:
             notes.append(f"shot {sid} at {a:.2f} s lasts only {b - a:.2f} s")
+        if b - a > LONG_SHOT:
+            notes.append(f"shot {sid} at {a:.2f} s lasts {b - a:.2f} s (> {LONG_SHOT:.0f} s) - "
+                         f"propose b-roll or a jump cut in the storyboard")
     if total - covered > 0.04:
         notes.append(f"no picture from {covered:.2f} to {total:.2f} s - add b-roll")
+    tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0})
+
+    if dry:
+        print(f"DRY RUN - nothing written. {len(shots)} shots, {total:.2f} s")
+        for sid, v in tmap["segments"].items():
+            print(f"  segment {sid}: {v['start']:.2f}-{v['end']:.2f}")
+        for sid, clip, a, b, ms in shots:
+            print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s")
+        for r in removed or ["no pauses cut"]:
+            print("  pause", r)
+        for g in captions(spec, tmap):
+            print("  " + "  ".join(f"{w[0]} {w[1]:.2f}" for w in g))
+        for note in notes:
+            print("!", note)
+        return
 
     # proxies
     os.makedirs("assets/video", exist_ok=True)
@@ -250,12 +287,12 @@ def main(argv):
         page = fh.read()
     grade = htmllib.escape(json.dumps(GRADE, separators=(",", ":")), quote=True)
     video = "\n".join(
-        f'      <div class="shot" id="w-{sid}" style="position: absolute; inset: 0; z-index: {z}">'
+        f'      <div class="shot" id="w-{sid}" style="position: absolute; inset: 0; z-index: 1">'
         f'<video id="v-{sid}" class="clip" src="assets/video/{clip}.mp4" data-start="{a}" '
         f'data-duration="{round(b - a, 4)}" data-media-start="{ms}" data-track-index="0" muted playsinline '
         f'data-color-grading="{grade}" '
         f'style="position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover">'
-        f'</video></div>' for z, (sid, clip, a, b, ms) in enumerate(shots, 1))
+        f'</video></div>' for sid, clip, a, b, ms in shots)
     voice = (f'      <audio id="voice" class="clip" src="assets/audio/voice.wav" data-start="0" '
              f'data-duration="{total}" data-track-index="2" data-volume="1"></audio>')
     hashes = old.get("hashes", {})
@@ -305,9 +342,12 @@ def main(argv):
     print(f"{len(shots)} shots, {total:.2f} s, voice {level} LUFS / {peak} dBTP, {len(groups)} caption groups")
     for sid, v in tmap["segments"].items():
         print(f"  {sid}: {v['start']:.2f}-{v['end']:.2f}")
+    for r in removed or ["no pauses cut"]:
+        print("  pause", r)
     for note in notes:
         print("!", note)
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
     main(sys.argv[1:])
