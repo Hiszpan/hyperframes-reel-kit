@@ -48,6 +48,15 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters: `build_timeline.py` first (titles and stickers anchor to it with `"B@11.50"`), then the rest. Music and hand-placed effects go in `index.html` outside the markers; re-check their times after the cut changes.
 The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
 
+## Duplicated values
+
+The same value or rule is often written in more than one place; the tools do not read `frame.md`. Before editing any value or rule (in a `.py` tool or an instruction file), search all the places for it (the number, its name, derived forms) and update every copy:
+
+- `frame.md` (frontmatter and body), `CLAUDE.md`, `NEW-REEL-PROMPT.md`
+- `tools/*.py`: constants, docstrings, comments, printed messages, generated CSS and GSAP code
+
+Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81px`, an 8 px outside stroke is `-webkit-text-stroke: 16px`, the caption box padding is `PAD`. After the edit, report which places you changed.
+
 ## Technical
 
 - 1080×1920 @ 30 fps. Footage proxies → `assets/video/`: `scale=1080:1920,fps=30`, libx264 crf 17, GOP 15.
