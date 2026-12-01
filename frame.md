@@ -65,7 +65,7 @@ components:
     typography: "{typography.title}, or {typography.title-big} for the hook (and the closing question if the prompt says)"
     layout: "centred, max 2 lines; a line wider than 918px (incl. emoji) wraps at a space (build_titles.py), the text grows down from y=346; a single word wider than 918px is not shrunk automatically: ask for a smaller px for that title or another word"
     entry: "pop 0.2s — scale 0→1, opacity 0→1, back.out(2.2), transform-origin 50% 30%"
-    exit: "none — hard, on the nearest cut"
+    exit: "none — hard; on screen 1–1.5s and never across a cut (default end: start + 1.5s, or the first cut after +0.5s)"
     emoji: "Twemoji SVG <img> after the last line: one space, then 1em × 1em, margin-left 0.06em, vertical-align −0.12em, drop-shadow 0 5px 4px rgba(0,0,0,.4); never system emoji; max 2"
   caption-group:
     typography: "{typography.caption}"
@@ -83,14 +83,21 @@ components:
     emoji: "Twemoji rasterised and given the same 14px outline (tools/make_emoji_sticker.py); rating card: tools/make_rating_card.py"
     size: "image fitted into the level's box, aspect kept (wide images wider, tall ones narrower): default and low 330×320, high 330×330, under 500×260; explicit w/h only on request"
     timing: "lands on the word it illustrates; on screen 1–1.5s (default end: start + 1.5s, or the first cut between +1.0 and +1.5s)"
-    placement: "caption band y 1135–1227 is never entered, including the fly-in tilt and overshoot (a too-tall image is fitted smaller, never moved up). default box top y=1260 (chin level), left x=70 or right edge x=888, beside the face; higher (box bottom y=1100) or lower (box bottom y=1580) only when the prompt explicitly says so; never over a face. under the captions (level under, only when the prompt asks): top y=1285, left x=230 / centred / right edge x=840; two at once use left and right"
+    placement: "caption band y 1135–1227 is never entered, including the fly-in tilt and overshoot (a too-tall image is fitted smaller, never moved up). default box top y=1260 (chin level), centred on x=540 for a sticker alone on screen; left x=70 / right edge x=888 for a pair (first left, other right) or when the prompt names a side or the centre would cover a face; higher (box bottom y=1100) or lower (box bottom y=1580) only when the prompt explicitly says so; never over a face. under the captions (level under, only when the prompt asks): top y=1285, left x=230 / centred / right edge x=840; two at once use left and right"
     sound: "every pop-in or fly-in has a sound effect, all at one automatically measured loudness; default sfx-pop-1, first of a simultaneous pair sfx-pop-2"
     motion:
-      fly-in: "default — from its side: x ∓460, rot ∓35°, scale 0.8 → x 0, rot ∓6°, scale 1, 0.42s back.out(1.7); sway to ±4° 0.6s sine.inOut; exit scale 0, rot ±20° 0.25s back.in(2) ending at the clip end"
+      pop: "default for a sticker alone on screen — in place: scale 0→1, rot −12°→4°, 0.35s back.out(2.2); sway to −4° 0.6s sine.inOut; exit scale 0, rot 12° 0.25s back.in(2) ending at the clip end"
+      fly-in: "default for two stickers on screen together, or a single one when the prompt names a side — from its side: x ∓460, rot ∓35°, scale 0.8 → x 0, rot ∓6°, scale 1, 0.42s back.out(1.7); sway to ±4° 0.6s sine.inOut; exit scale 0, rot ±20° 0.25s back.in(2) ending at the clip end"
       fly-across: "only when the prompt asks — crosses the frame x −200→1180 with 1.5 turns (rot −30°→510°) over the whole clip, power1.inOut, on an arc (y 60 → −120 → 40, sine)"
   punch-zoom:
     values: "scale 1→1.15–1.16, 0.25–0.3s, power3.out, origin on the face (≈50% 38–45%), on the .shot wrapper"
     rule: "max 2 per reel, only where the prompt places emphasis"
+  zoom-out:
+    values: "scale 1.3→1, 1.1s, expo.out (fast start, soft landing), from the cut onto the shot, origin ≈50% 35%, on the .shot wrapper"
+    rule: "only where the prompt asks (reveal of a wide view)"
+  speed-ramp:
+    values: "pre-rendered by tools/make_ramp.py: normal speed, easeInOutCubic acceleration with frame-averaged motion blur, normal speed again; whoosh on the fastest moment"
+    rule: "only where the prompt asks for a speed-up; never data-playback-rate"
   freeze:
     values: "1.0s still from the source frame, holds the punch-zoom scale with a slow push (+0.04), no captions"
     rule: "only where the prompt asks (punchline)"
@@ -102,18 +109,18 @@ components:
 
 Bold, readable, social-native look on real footage: naturally enhanced colour, clean hard cuts,
 a loud yellow headline at the top, white captions with the spoken word highlighted in yellow,
-cut-out stickers with a white border that fly in on the word they illustrate.
+cut-out stickers with a white border that pop in (alone) or fly in (in pairs) on the word they illustrate.
 
 ## Do
 
 - Keep every standard title identical in style and size; only the text changes.
 - Anchor titles and stickers to events (a cut, a word, an animation), not to fixed seconds.
 - Keep captions centred; too wide → fewer words.
-- Use only the sticker motion presets (fly-in, fly-across); give every sticker a sound.
+- Use only the sticker motion presets (pop, fly-in, fly-across); give every sticker a sound.
 
 ## Don't
 
-- No speed-ups. Slow motion only when the prompt asks for it.
+- No speed-ups unless the prompt asks (then a make_ramp.py ramp). Slow motion only when the prompt asks for it.
 - No cube/spin transitions, no fades to black, no static end card.
 - Nothing over faces, right of the icon rail (except titles) or in the bottom 25%.
 - No CSS filters on footage.

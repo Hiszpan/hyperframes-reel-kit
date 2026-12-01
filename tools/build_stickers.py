@@ -13,10 +13,14 @@ Input JSON (reel timeline seconds):
   ]
 }
 
-Presets ("preset"):
-  fly-in      (default) flies in from its side, 0.42 s back.out(1.7) to a slight tilt, sways 0.6 s,
-              scales out 0.25 s back.in(2) at its end.
-  fly-across  crosses the frame left→right on an arc with 1.5 turns over the whole clip.
+Presets ("preset"). Left out, the preset follows from the screen:
+  pop         (default for a sticker alone on screen) centred, scales in place 0→1 with a small turn,
+              0.35 s back.out(2.2), sways 0.6 s, scales out 0.25 s back.in(2) at its end.
+  fly-in      (default when two stickers are on screen together - the first from the left, the other
+              from the right - or when "side" left/right / "x" is given) flies in from its side, 0.42 s back.out(1.7) to a slight tilt, sways 0.6 s, scales out
+              0.25 s back.in(2) at its end.
+  fly-across  crosses the frame left→right on an arc with 1.5 turns over the whole clip (only when
+              the prompt asks).
 Position and size (all optional — leave them out for the default). The image is FITTED into the
 level's box (keeps its aspect: wide images get wider, tall ones narrower) and never moved up into
 the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for):
@@ -25,15 +29,15 @@ the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for)
            "low":   box 330×320, bottom y=1580
            "under": box 500×260, top y=1285, under the captions; left x=230 / center / right edge 840
            (high / low / under only when the prompt asks for it)
-  side     "left" | "right" ("center" with level "under")  (default: from x, else "left")
-           default x: left 70, right edge 888 (right of 888 is the platform icon rail)
+  side     "left" | "right" | "center"  (default: pop -> "center"; fly-in -> from x, else "left")
+           default x: left 70, centred on x=540, right edge 888 (right of 888 is the platform icon rail)
   x, y     top-left of the box in px; an explicit y wins over level
   w, h     explicit size (only when asked); one of them alone -> the other from the image aspect
   A box that still reaches into the caption band (explicit x/y/w/h) is reported with "!".
 start, end, at: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
 end      optional: default start + 1.5 s, or the first cut between start + 1.0 and start + 1.5
-         (cuts from timeline_map.json). A fly-in on screen < 1.0 or > 1.6 s is reported with "!".
-sfx: every sticker has one. Omitted on a fly-in -> assets/audio/sfx-pop-1.wav, or sfx-pop-2.wav for the
+         (cuts from timeline_map.json). A fly-in or pop on screen < 1.0 or > 1.6 s is reported with "!".
+sfx: every sticker has one. Omitted on a fly-in or pop -> assets/audio/sfx-pop-1.wav, or sfx-pop-2.wav for the
      first of two stickers that are on screen together. fly-across has no default.
      A path (plays at start) or a list of {src, at ("start"|time), media_start, dur, fade_out,
      trim_db, volume}. VOLUME IS AUTOMATIC (tools/sfx_level.py) so all effects sound equally loud;
@@ -74,7 +78,7 @@ DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6
 
 
 def rise(w, h):
-    """How far a fly-in reaches past its box: 6° tilt + back.out scale overshoot (~1.02)."""
+    """How far a fly-in or pop reaches past its box: up to 6° tilt + back.out scale overshoot (~1.02)."""
     return 0.06 * w + 0.015 * h
 
 
@@ -124,8 +128,17 @@ def main(src, dst, index=None):
             s["end"] = next((c for c in cut_list if s["start"] + DUR_MIN <= c <= s["start"] + DUR),
                             timeline_map.snap(s["start"] + DUR))
     stk = data["stickers"]
+    for i, s in enumerate(stk):                      # default preset: alone on screen -> pop, centred
+        if "preset" not in s:
+            shared = any(s["start"] < o["end"] and o["start"] < s["end"] for j, o in enumerate(stk) if j != i)
+            sided = s.get("side") in ("left", "right") or "x" in s
+            s["preset"] = "fly-in" if shared or sided else "pop"
+            if shared and not sided:                 # two at once: the first from the left, the other from the right
+                first = all(s["start"] < o["start"] or (s["start"] == o["start"] and i < j)
+                            for j, o in enumerate(stk) if j != i and s["start"] < o["end"] and o["start"] < s["end"])
+                s.setdefault("side", "left" if first else "right")
     for i, s in enumerate(stk):                      # default sound
-        if s.get("sfx") or s.get("preset", "fly-in") != "fly-in":
+        if s.get("sfx") or s["preset"] not in ("fly-in", "pop"):
             continue
         # first of two on screen together; with equal starts the earlier one in the list
         first_of_pair = any(s["start"] < o["start"] < s["end"] or (o["start"] == s["start"] and j > i)
@@ -136,7 +149,7 @@ def main(src, dst, index=None):
         sid = s.get("id", str(i + 1))
         box, art = f"stk-{sid}", f"{sid}-art"
         st, en = s["start"], s["end"]
-        preset = s.get("preset", "fly-in")
+        preset = s["preset"]
         level = s.get("level")
         if level not in LEVELS:
             sys.exit(f"sticker {sid}: unknown level {level!r} (high | low | under)")
@@ -151,14 +164,15 @@ def main(src, dst, index=None):
         else:                                        # fit into the level's box
             k = min(lv["box"][0] / iw, lv["box"][1] / ih)
             w, h = round(iw * k), round(ih * k)
-        side = s.get("side") or ("right" if "x" in s and s["x"] + w / 2 > 540 else "left")
+        side = s.get("side") or ("center" if preset == "pop" and "x" not in s
+                                 else "right" if "x" in s and s["x"] + w / 2 > 540 else "left")
         if level == "under":
             x = s.get("x", {"left": UNDER_LEFT, "center": round(540 - w / 2),
                             "right": UNDER_RIGHT_EDGE - w}[side])
         else:
-            x = s.get("x", DEF_LEFT if side == "left" else DEF_RIGHT_EDGE - w)
+            x = s.get("x", {"left": DEF_LEFT, "center": round(540 - w / 2), "right": DEF_RIGHT_EDGE - w}[side])
         y = s["y"] if "y" in s else (lv["top"] if "top" in lv else lv["bottom"] - h)
-        if preset == "fly-in":
+        if preset in ("fly-in", "pop"):
             r = rise(w, h)
             if x < CAP_RIGHT and x + w > CAP_LEFT and y - r < CAP_BOTTOM and y + h + r > CAP_TOP:
                 print(f"! sticker {sid}: box {x},{y} {w}x{h} reaches into the caption band (y {CAP_TOP}-{CAP_BOTTOM})")
@@ -182,8 +196,13 @@ def main(src, dst, index=None):
                    f'    tl.fromTo("{a}", {{ x: -200, rotation: -30 }}, {{ x: 1180, rotation: 510, duration: {dur}, ease: "power1.inOut" }}, {st});',
                    f'    tl.fromTo("{a}", {{ y: 60 }}, {{ y: -120, duration: {round(dur / 2, 2)}, ease: "sine.out" }}, {st});',
                    f'    tl.to("{a}", {{ y: 40, duration: {round(dur / 2, 2)}, ease: "sine.in" }}, {round(st + dur / 2, 4)});']
+        elif preset == "pop":
+            js += [f"    // {sid}: pop in place",
+                   f'    tl.fromTo("{a}", {{ scale: 0, rotation: -12 }}, {{ scale: 1, rotation: 4, duration: 0.35, ease: "back.out(2.2)" }}, {st});',
+                   f'    tl.to("{a}", {{ rotation: -4, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.35, 4)});',
+                   f'    tl.to("{a}", {{ scale: 0, rotation: 12, duration: 0.25, ease: "back.in(2)" }}, {round(max(en - 0.29, st + 0.95), 4)});']
         else:
-            sys.exit(f"unknown preset {preset!r} (fly-in | fly-across)")
+            sys.exit(f"unknown preset {preset!r} (pop | fly-in | fly-across)")
 
         items = s.get("sfx") or []
         if not items:

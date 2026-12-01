@@ -1,7 +1,7 @@
 """Build the cut of a talking-head reel from one JSON file.
 
 One run produces, consistently with each other:
-  assets/video/<clip>.mp4    1080x1920@30 proxies (only the missing ones)
+  assets/video/<clip>.mp4    1080x1920@30 proxies, crf 10 (only the missing ones)
   assets/audio/voice.wav     speech with pauses removed, -12 LUFS, <= -1 dBTP
   index.html                 shots between <!-- SHOTS --> markers, voice between <!-- VOICE -->,
                              colour grade on every shot, root and host durations
@@ -60,6 +60,12 @@ GRADE = {"preset": None, "intensity": 1,
          "adjust": {"contrast": 0.1, "highlights": -0.15, "shadows": 0.1, "vibrance": 0.2, "temperature": 0.04},
          "colorSpace": "rec709"}          # brand auto-enhance (CLAUDE.md › Colour)
 PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
+# Proxies (CLAUDE.md › Technical): a strong grade shows crf-17 macroblocks on flat areas (sky, canvas,
+# walls), so crf 10 + film tune + aq-mode 3, Lanczos with error-diffusion dither from 10-bit sources.
+# "-map 0:v:0": phone/drone files often carry a second low-res video stream. Also used by make_ramp.py.
+PROXY_SCALE = "scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int:sws_dither=ed"
+PROXY_X264 = ["-c:v", "libx264", "-preset", "slow", "-crf", "10", "-tune", "film", "-x264-params", "aq-mode=3",
+              "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
@@ -279,8 +285,7 @@ def main(argv):
         dst = f"assets/video/{clip}.mp4"
         if not os.path.exists(dst):
             print("proxy", dst)
-            ffmpeg("-i", clips[clip], "-vf", "scale=1080:1920,fps=30", "-an", "-c:v", "libx264", "-crf", "17",
-                   "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", dst)
+            ffmpeg("-i", clips[clip], "-map", "0:v:0", "-vf", f"{PROXY_SCALE},fps={FPS}", "-an", *PROXY_X264, dst)
 
     # index.html blocks (checked before the slow audio work)
     with open("index.html", encoding="utf8") as fh:

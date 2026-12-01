@@ -4,7 +4,7 @@ Input JSON (reel timeline seconds):
 {
   "titles": [
     {"id": "hook", "lines": ["QUESTION?!"], "type": "big", "start": 0.0, "end": 3.1},
-    {"id": "place", "lines": ["CITY, PLACE"], "emoji": ["1f1ec-1f1ea"], "start": 3.4, "end": 7.6},
+    {"id": "place", "lines": ["CITY, PLACE"], "emoji": ["1f1ec-1f1ea"], "start": 3.4},
     {"id": "fact", "lines": ["FIRST LINE", "SECOND LINE"], "emoji": ["1f347"], "start": 10.35, "end": 13.25,
      "sfx": "assets/audio/sfx-pop-1.wav"}
   ]
@@ -17,6 +17,8 @@ Size rule (frame.md): fixed sizes, nothing is shrunk to fit.
 - A single word wider than 918 px is reported with "!" and the px that would fit: ask the user
   for a smaller size for that title or another word. Never decide it yourself.
 - "px": 90 on a title overrides the size (only where the prompt or the user asks).
+- A second line that is one short word ("I...", "Z", "NA") is reported with "!" and a better break
+  ("lines": ["FIRST", "LAST TWO"]): use it, a lone short word reads as a mistake.
 Line width counts the text, then for each emoji a space (0.30 em) once + 1.06 em per emoji
 (1 em image + 0.06 em margin), exactly as rendered.
 --dry-run: print the line breaks, sizes and warnings only (no timeline_map.json needed, nothing written).
@@ -24,6 +26,10 @@ Use it for the storyboard.
 Emoji: Twemoji codepoints, files assets/pictures/emoji-<code>.svg (tools/fetch_emoji.py), after the last line.
 A warning names any standard title that shrinks all the others (and the size they would have without it).
 start, end: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
+end      optional: a title is on screen 1-1.5 s and never runs across a cut - default start + 1.5 s,
+         or the first cut between start + 0.5 and start + 1.5 (cuts from timeline_map.json).
+         On screen < 1.0 or > 1.6 s is reported with "!" (fine when a cut forces it, e.g. a punchline
+         title that ends on the next shot).
 sfx (optional, max 1.0 s): written as <audio> between <!-- SFX:titles --> and <!-- /SFX:titles -->
 in index.html (markers are added before the end of #root if missing). Volume is automatic
 (tools/sfx_level.py); "sfx_trim_db" nudges it (hook whoosh: 6), "sfx_volume" overrides it.
@@ -51,6 +57,17 @@ BIG_PX = 130       # frame.md › typography.title-big.px
 MAXW = 918
 MAX_LINES = 2
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
+DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6   # on screen 1-1.5 s (CLAUDE.md › Titles), same as stickers
+CUT_MIN = 0.5      # a title never runs across a cut: it ends on the first cut after start + 0.5 s
+ORPHAN_CHARS = 2   # a last line of one word with <= 2 letters is a lone short word
+
+
+def cuts():
+    try:
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            return json.load(fh).get("cuts", [])
+    except (OSError, ValueError):
+        return []
 
 
 def media_len(path, default=1.0):
@@ -116,6 +133,12 @@ def main(src, dst=None, index=None, dry=False):
         lines = [" ".join(w) for w in out]
         if tail and em(lines[-1]) * px + tail > MAXW and len(out[-1]) == 1:
             warn.append(f"'{lines[-1]}' + emoji is wider than {MAXW}px - ask the user: a smaller \"px\" or no emoji")
+        if len(out) >= 2 and len(out[-1]) == 1 and len(out[-2]) > 1 \
+                and len(re.sub(r"\W", "", out[-1][0])) <= ORPHAN_CHARS:
+            fix = out[:-2] + [out[-2][:-1], [out[-2][-1], out[-1][0]]]
+            if all(em(" ".join(w)) * px <= MAXW for w in fix):
+                warn.append(f"lone short word '{lines[-1]}' on the last line - use \"lines\": "
+                            f"{json.dumps([' '.join(w) for w in fix], ensure_ascii=False)}")
         if len(lines) > MAX_LINES:
             warn.append(f"{len(lines)} lines (max {MAX_LINES}): {' / '.join(lines)} - shorten the text or ask the user")
         return lines, warn
@@ -135,6 +158,7 @@ def main(src, dst=None, index=None, dry=False):
         return
 
     blocks, js, sfx = [], [], []
+    cut_list = cuts()
     for i, t in enumerate(titles):
         tid = "tt-" + t.get("id", str(i + 1))
         px, lines = layout[tid]
@@ -142,7 +166,13 @@ def main(src, dst=None, index=None, dry=False):
         if emojis(t):
             lines[-1] += " " + "".join(f'<img class="em" src="assets/pictures/emoji-{c}.svg" alt="" />' for c in emojis(t))
         inner = "<br />".join(f'<span class="ln">{ln}</span>' for ln in lines)
-        st, en = timeline_map.resolve(t["start"]), timeline_map.resolve(t["end"])
+        st = timeline_map.resolve(t["start"])
+        if "end" in t:
+            en = timeline_map.resolve(t["end"])
+        else:
+            en = next((c for c in cut_list if st + CUT_MIN < c <= st + DUR), timeline_map.snap(st + DUR))
+        if not DUR_MIN <= en - st <= DUR_MAX:
+            print(f"! title {tid}: on screen {en - st:.2f} s (rule 1-1.5 s)")
         blocks.append(
             f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 4)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')

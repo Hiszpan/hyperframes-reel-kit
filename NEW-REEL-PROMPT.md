@@ -1,14 +1,14 @@
 # New reel prompt
 
 Drop the material into `references/`, fill this in and paste it. `CLAUDE.md` covers the rest of the rules.
-A sticker with no options = flies in from the side, side chosen by framing, default level, background removed.
+A sticker with no options = alone on screen: pops in centred at chin level; two at once: fly in from the left and the right. Default level, background removed.
 
 ```text
 HOOK
 <shot, text, title (big), sound, effect>
 
 SCRIPT
-1. “<words>” — <what's on screen> — sticker: <file from pictures/ [· fly-across] [· left|right] [· higher|lower|under captions] [· round] | none> — title: <“TEXT” + emoji, standard|big, when | none>
+1. “<words>” — <what's on screen> — sticker: <file from pictures/ [· fly-across] [· left|right = fly in from that side] [· higher|lower|under captions] [· round] | none> — title: <“TEXT” + emoji, standard|big, when | none>
 2. …
 N. Ending: <what>
 

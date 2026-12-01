@@ -7,6 +7,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 
 - Source material is in `references/video`, `references/audio`, `references/pictures` (the folder where the session starts). `references/` is read-only.
 - Create the HyperFrames project in `reel/` next to `references/` (`npx hyperframes init reel --skip-skills`). Copy `frame.md`, `assets/fonts/`, `assets/audio/` and `tools/` from the kit into it. Write `index.html` (1080×1920) according to `frame.md › layers`.
+- In `reel/package.json` set the `render` script to `… hyperframes@<version> render -q delivery --video-frame-format png` (keep the pinned version), so `npm run render` renders without artefacts (`› Technical`).
 - Everything processed or downloaded goes into `reel/assets/<type>/`, flat, with no subdirectories. Nothing loose in `assets/`:
 
   | Directory | What |
@@ -30,7 +31,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
    - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
-5. Render after approval. Then measure shot lengths and mix loudness.
+5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness.
 
 ## Tools (from the `reel/` directory)
 
@@ -44,6 +45,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 | Emoji stickers | `python -I tools/make_emoji_sticker.py 26a0 1f969` → `assets/pictures/sticker-emoji-<code>.png` |
 | Rating card | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
 | Stickers | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html` |
+| Speed ramp (only on request) | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8` |
 
 JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters: `build_timeline.py` first (titles and stickers anchor to it with `"B@11.50"`), then the rest. Music and hand-placed effects go in `index.html` outside the markers; re-check their times after the cut changes.
 The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
@@ -59,8 +61,9 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 
 ## Technical
 
-- 1080×1920 @ 30 fps. Footage proxies → `assets/video/`: `scale=1080:1920,fps=30`, libx264 crf 17, GOP 15.
-- No speed-ups. Slow-mo only when the prompt asks for it: from a higher-fps original, pre-rendered with interpolation (`setpts`, `minterpolate`), not `data-playback-rate` on a 30 fps proxy.
+- 1080×1920 @ 30 fps. Footage proxies → `assets/video/` (`build_timeline.py`): first video stream only, `scale=1080:1920` Lanczos with error-diffusion dither, libx264 crf 10, `-preset slow -tune film`, `aq-mode=3`, GOP 15. A strong grade shows crf-17 macroblocks on flat areas (sky, canvas, walls).
+- **Render with `--video-frame-format png`.** By default the renderer extracts video frames as JPG; the grade then amplifies the JPG blocks into visible artefacts, whatever the export quality. A render without it (e.g. an export from Studio that has no such setting) is not a delivery render.
+- No speed-ups unless the prompt asks for one. A speed-up is an eased ramp with motion blur pre-rendered by `tools/make_ramp.py` from the original (never `data-playback-rate`), with a whoosh on its fastest moment (the tool prints the time). Slow-mo only when the prompt asks for it: from a higher-fps original, pre-rendered with interpolation (`setpts`, `minterpolate`), not `data-playback-rate` on a 30 fps proxy.
 - Zoom/shake on the `.shot` wrapper, not on `<video class="clip">`.
 - Freeze-frame grabs → `assets/pictures/`: `select='gte(t\,X)'` (not `-ss` + the `fps` filter).
 - Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
@@ -71,19 +74,21 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 
 - A cut every 1.5–3 s, no lead-ins. Cut out “um”s, long breaths, pauses, repeated content.
 - Pauses are removed by `build_timeline.py` but leave a short breath: about 0.1 s before a word and 0.2 s after it, so words are never clipped. No shot under 0.8 s just to remove a pause. Protect a punchline hold with `keep`. Read the tool's `!` notes and fix or report them.
-- Clean cuts only. Max 2 punch zooms (where the prompt indicates). Freeze frame only on request.
+- Clean cuts only. Max 2 punch zooms (where the prompt indicates). A dynamic zoom-out (`frame.md › zoom-out`) only where the prompt asks for one. Freeze frame only on request.
 - Ending with no end card or fade-out: footage keeps playing under the last caption until the final frame.
 
 ## Titles
 
 - Text, type (`standard` / `big`) and entry moment come from the prompt. `big` = hook, optionally the closing question.
 - Fixed sizes from `frame.md`: `standard` 100 px, `big` 130 px. A line wider than 918 px wraps down (max 2 lines). Nothing is shrunk automatically: a title over 2 lines or a word wider than 918 px is a `!` from `build_titles.py` — ask (shorter text, another word, or `px` for that one title). Don't set `px` by hand unless asked.
-- Entry on a word or a cut, hard exit on the nearest cut.
+- Entry on a word or a cut. On screen 1–1.5 s and never across a cut: leave `end` out (`build_titles.py` ends it at start + 1.5 s, or on the first cut after start + 0.5 s).
+- A title that names a punchline enters on the punchline word (or the cut onto its shot), never before it: it must not give the joke away ahead of the voice.
+- No lone short word on the last line (“I...”, “Z”): `build_titles.py` reports it with `!` and a better break; use it.
 
 ## Stickers
 
-- Motion: `fly-in` (default, flies in from the side). `fly-across` (arc fly-by with rotation) only when the prompt asks for it; it has no default sound — use a swish/whoosh from the prompt or `media-use resolve --type sfx`.
-- Default position: beside the face, at chin level, left or right side depending on the framing. `level: high|low` only when the prompt explicitly says “higher”/“lower”. Never over a face or a caption.
+- Motion: leave `preset` out. A sticker alone on screen = `pop` (centred, scales in place); two on screen together = `fly-in`, the first from the left, the other from the right. `fly-in` for a single sticker only when the prompt names a side. `fly-across` (arc fly-by with rotation) only when the prompt asks for it; it has no default sound — use a swish/whoosh from the prompt or `media-use resolve --type sfx`.
+- Default position: centred at chin level (just under the captions). A side (`"side": "left"|"right"`) when the prompt names one or the centre would cover a face. `level: high|low` only when the prompt explicitly says “higher”/“lower”. Never over a face or a caption.
 - Default shape: background removed + irregular white outline. A round one from a photo without cutting out (`make_sticker.py --circle`) only on request.
 - Lands on the word it illustrates. On screen 1–1.5 s: leave `end` out (default start + 1.5 s, or the first cut in 1.0–1.5 s).
 - Size: the image is fitted into the level's box (`frame.md › sticker`); don't set `w`/`h` unless asked. Never in the caption band: a `!` from `build_stickers.py` about it must be fixed.
