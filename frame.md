@@ -99,7 +99,7 @@ components:
     values: "pre-rendered by tools/make_ramp.py: normal speed, easeInOutCubic acceleration with frame-averaged motion blur, normal speed again; whoosh on the fastest moment"
     rule: "only where the prompt asks for a speed-up; never data-playback-rate"
   freeze:
-    values: "1.0s still from the source frame, holds the punch-zoom scale with a slow push (+0.04), no captions"
+    values: "1.0s still from the source frame, holds the punch-zoom scale with a slow push (+0.04), no captions, data-color-grading copied from the frozen shot's <video>"
     rule: "only where the prompt asks (punchline)"
 ---
 

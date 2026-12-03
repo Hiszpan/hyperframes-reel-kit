@@ -19,6 +19,9 @@ CUTS
 MUSIC AND SFX
 - <file from audio/>: <where, how loud>
 
+COLOUR (opt.)
+- <vivid | skin-protect | vivid + skin-protect>
+
 BRAND DEVIATIONS (opt.)
 - <…>
 ```

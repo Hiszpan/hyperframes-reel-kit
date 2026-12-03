@@ -25,9 +25,16 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "broll":       [{"id": "ruin", "clip": "0500", "from": "A.start", "to": 1.8, "in": 18.0}],
   "pauses":      {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8},   # all optional
   "fix":         {"wrong": "right"},                          # transcript spelling, whole words
-  "no_caption":  [["S.start", "S.end"]]
+  "no_caption":  [["S.start", "S.end"]],
+  "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
+  "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
 }
 "from"/"to"/"no_caption" accept reel seconds or anchors (tools/timeline_map.py).
+
+Colour (CLAUDE.md › Colour): every shot gets GRADE (brand auto-enhance). "looks" adds named opt-in
+looks from LOOKS, alone or combined: "vivid" (punchy, CapCut-style auto adjust 100 %), "skin-protect"
+(calms over-saturated skin). "grade" is a raw override in HyperFrames data-color-grading format applied
+last: "adjust" merged key by key, "secondaries" appended, other keys replace.
 
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
@@ -58,7 +65,44 @@ FPS = 30
 LUFS = -12.0
 GRADE = {"preset": None, "intensity": 1,
          "adjust": {"contrast": 0.1, "highlights": -0.15, "shadows": 0.1, "vibrance": 0.2, "temperature": 0.04},
+         "secondaries": [],
          "colorSpace": "rec709"}          # brand auto-enhance (CLAUDE.md › Colour)
+# Opt-in looks (CLAUDE.md › Colour), only when the prompt asks; combine freely, e.g. ["vivid", "skin-protect"].
+LOOKS = {
+    "vivid": {"adjust": {"contrast": 0.3, "highlights": -0.45, "shadows": 0.25, "whites": 0.1, "blacks": -0.15,
+                         "vibrance": 0.5, "saturation": 0.1, "temperature": 0.03}},
+    "skin-protect": {"secondaries": [
+        {"key": {"hue": {"center": 22, "range": 18, "softness": 12},
+                 "saturation": {"min": 0.12, "max": 0.75, "softness": 0.08},
+                 "luma": {"min": 0.25, "max": 0.92, "softness": 0.1}},
+         "correction": {"hueShift": 4, "saturation": -0.3, "luma": 0.02}}]},
+}
+
+
+def grade_for(spec):
+    """GRADE + the reel's "looks" (in order) + its raw "grade" override.
+
+    "adjust" is merged key by key, "secondaries" are appended, any other key replaces."""
+    looks = spec.get("looks") or []
+    if isinstance(looks, str):                   # "looks": "vivid" = one look
+        looks = [looks]
+    unknown = [k for k in looks if k not in LOOKS]
+    if unknown:
+        sys.exit(f"unknown look(s) {unknown}; known: {sorted(LOOKS)}")
+    g = {**GRADE, "adjust": dict(GRADE["adjust"]), "secondaries": list(GRADE["secondaries"])}
+    for part in [LOOKS[k] for k in looks] + [spec.get("grade") or {}]:
+        for key, val in part.items():
+            if key == "adjust":
+                g["adjust"].update(val or {})
+            elif key == "secondaries":
+                g["secondaries"] += val or []
+            else:
+                g[key] = val
+    if not g["secondaries"]:
+        del g["secondaries"]
+    return g
+
+
 PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
 # Proxies (CLAUDE.md › Technical): a strong grade shows crf-17 macroblocks on flat areas (sky, canvas,
 # walls), so crf 10 + film tune + aq-mode 3, Lanczos with error-diffusion dither from 10-bit sources.
@@ -290,7 +334,7 @@ def main(argv):
     # index.html blocks (checked before the slow audio work)
     with open("index.html", encoding="utf8") as fh:
         page = fh.read()
-    grade = htmllib.escape(json.dumps(GRADE, separators=(",", ":")), quote=True)
+    grade = htmllib.escape(json.dumps(grade_for(spec), separators=(",", ":")), quote=True)
     video = "\n".join(
         f'      <div class="shot" id="w-{sid}" style="position: absolute; inset: 0; z-index: 1">'
         f'<video id="v-{sid}" class="clip" src="assets/video/{clip}.mp4" data-start="{a}" '

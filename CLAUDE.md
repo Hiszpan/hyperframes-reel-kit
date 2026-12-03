@@ -10,12 +10,12 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 - In `reel/package.json` set the `render` script to `… hyperframes@<version> render -q delivery --video-frame-format png` (keep the pinned version), so `npm run render` renders without artefacts (`› Technical`).
 - Everything processed or downloaded goes into `reel/assets/<type>/`, flat, with no subdirectories. Nothing loose in `assets/`:
 
-  | Directory | What |
-  |---|---|
-  | `assets/video/` | proxies, slow-mo pre-renders |
-  | `assets/audio/` | normalised speech, voice-over, music, SFX (trimmed, reversed) |
-  | `assets/pictures/` | stickers, emoji, icons, SVGs, freeze frames |
-  | `assets/fonts/` | from the kit |
+  | Directory          | What                                                          |
+  | ------------------ | ------------------------------------------------------------- |
+  | `assets/video/`    | proxies, slow-mo pre-renders                                  |
+  | `assets/audio/`    | normalised speech, voice-over, music, SFX (trimmed, reversed) |
+  | `assets/pictures/` | stickers, emoji, icons, SVGs, freeze frames                   |
+  | `assets/fonts/`    | from the kit                                                  |
 
 - Kit sounds (pre-trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
 - Brand = `frame.md` (fixed atoms). Content, hook, titles, stickers, music and SFX = the reel's prompt.
@@ -35,17 +35,17 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 
 ## Tools (from the `reel/` directory)
 
-| Step | Command |
-|---|---|
-| Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` (storyboard: `--dry-run`) |
-| Captions | `python -I tools/build_captions.py words.json compositions/captions.html` |
-| Title emoji | `python -I tools/fetch_emoji.py 1f347 🇬🇪` → `assets/pictures/emoji-<code>.svg` |
-| Titles | `python -I tools/build_titles.py titles.json compositions/titles.html index.html` (storyboard: `titles.json --dry-run`) |
-| Sticker from PNG | `python -I tools/make_sticker.py references/pictures/x.png assets/pictures/x.png` (round: `--circle`) |
-| Emoji stickers | `python -I tools/make_emoji_sticker.py 26a0 1f969` → `assets/pictures/sticker-emoji-<code>.png` |
-| Rating card | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
-| Stickers | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html` |
-| Speed ramp (only on request) | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8` |
+| Step                                             | Command                                                                                                                                       |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` (storyboard: `--dry-run`)                                                                   |
+| Captions                                         | `python -I tools/build_captions.py words.json compositions/captions.html`                                                                     |
+| Title emoji                                      | `python -I tools/fetch_emoji.py 1f347 🇬🇪` → `assets/pictures/emoji-<code>.svg`                                                                |
+| Titles                                           | `python -I tools/build_titles.py titles.json compositions/titles.html index.html` (storyboard: `titles.json --dry-run`)                       |
+| Sticker from PNG                                 | `python -I tools/make_sticker.py references/pictures/x.png assets/pictures/x.png` (round: `--circle`)                                         |
+| Emoji stickers                                   | `python -I tools/make_emoji_sticker.py 26a0 1f969` → `assets/pictures/sticker-emoji-<code>.png`                                               |
+| Rating card                                      | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
+| Stickers                                         | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html`                                                       |
+| Speed ramp (only on request)                     | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8`       |
 
 JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters: `build_timeline.py` first (titles and stickers anchor to it with `"B@11.50"`), then the rest. Music and hand-placed effects go in `index.html` outside the markers; re-check their times after the cut changes.
 The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
@@ -66,7 +66,7 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 - No speed-ups unless the prompt asks for one. A speed-up is an eased ramp with motion blur pre-rendered by `tools/make_ramp.py` from the original (never `data-playback-rate`), with a whoosh on its fastest moment (the tool prints the time). Slow-mo only when the prompt asks for it: from a higher-fps original, pre-rendered with interpolation (`setpts`, `minterpolate`), not `data-playback-rate` on a 30 fps proxy.
 - Zoom/shake on the `.shot` wrapper, not on `<video class="clip">`.
 - Freeze-frame grabs → `assets/pictures/`: `select='gte(t\,X)'` (not `-ss` + the `fps` filter).
-- Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
+- Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. A freeze frame's `<img>` gets the `data-color-grading` copied verbatim from the `<video>` of the shot it freezes (base + looks + override, `› Colour`). The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
 - Whisper timings are ±0.1–0.3 s: confirm cut boundaries against the loudness envelope.
 - Check `hyperframes history` before editing, because the user may be editing in Studio in parallel.
 
@@ -109,8 +109,15 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 
 ## Colour
 
-Auto-enhance via `media-treatment`, the same on all shots and freeze frames (run `--analyze` first):
-`contrast +0.1, highlights −0.15, shadows +0.1, vibrance +0.2, temperature +0.04`.
+Auto-enhance via `media-treatment`, the same on all shots and freeze frames (a freeze frame copies `data-color-grading` from the frozen shot's `<video>`, `› Technical`) (run `--analyze` first):
+`contrast +0.1, highlights −0.15, shadows +0.1, vibrance +0.2, temperature +0.04`. `build_timeline.py` applies it (`GRADE`).
+
+- **Looks, only when the prompt asks**, via `"looks"` in `timeline.json` — alone or combined (`["vivid", "skin-protect"]`):
+  - `vivid` — punchier / "HDR" colour (CapCut-style auto adjust 100 %): stronger contrast, highlights/shadows recovery, vibrance +0.5.
+  - `skin-protect` — calms over-saturated, orange/red skin (secondary on skin hue: saturation −0.3). Also slightly mutes warm food and wood.
+- Anything else for one reel = raw `"grade"` override in `timeline.json` (see the tool's docstring), never an edit of the tool.
+- `tint` in HyperFrames: positive = magenta, negative = green.
+- After any grade change: lossless snapshot of one flat area and one face before rendering (a colour key can speckle near-grey surfaces).
 
 ## Captions
 

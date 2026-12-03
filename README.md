@@ -7,7 +7,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `CLAUDE.md` | Claude Code, automatically at session start | Working rules: setup, workflow, tools, technical, editing, audio, colour, captions |
 | `frame.md` | HyperFrames, automatically from the project directory | Brand: colours, typography, zones, layers and hosts, components, sticker presets |
 | `NEW-REEL-PROMPT.md` | You | Prompt template: reel content only (hook, script, stickers, cuts, music) |
-| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies, shots, pause removal, voice loudness, colour, caption timings |
+| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies, shots, pause removal, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
 | `tools/timeline_map.py` | (library) | Time anchors (`"B@11.50"`) for titles and stickers |
 | `tools/build_captions.py` | Claude | Captions in the brand style |
 | `tools/build_titles.py` | Claude | Titles: shared size, emoji, pop, 1–1.5 s on screen, lone-short-word check |
