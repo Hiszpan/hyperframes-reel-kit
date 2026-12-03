@@ -28,7 +28,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
    - Times come from `build_timeline.py timeline.json --dry-run` (real reel times after pause removal, word times, cut pauses), title line breaks from `build_titles.py titles.json --dry-run`. No estimates.
    - Every `!` shot longer than 3 s: propose b-roll or a jump cut. Every `!` title (more than 2 lines, a word wider than 918 px): ask — shorter text, another word, or a smaller `px` for that title.
    - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
-3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
+3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `--analyze` one shot per clip (`› Colour`) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
    - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
 5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness.
@@ -109,8 +109,10 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 
 ## Colour
 
-Auto-enhance via `media-treatment`, the same on all shots and freeze frames (a freeze frame copies `data-color-grading` from the frozen shot's `<video>`, `› Technical`) (run `--analyze` first):
-`contrast +0.1, highlights −0.15, shadows +0.1, vibrance +0.2, temperature +0.04`. `build_timeline.py` applies it (`GRADE`).
+Fixed brand auto-enhance, the same on all shots and freeze frames (a freeze frame copies `data-color-grading` from the frozen shot's `<video>`, `› Technical`). `build_timeline.py` applies it (`GRADE`):
+`contrast +0.1, highlights −0.15, shadows +0.1, vibrance +0.2, temperature +0.04`.
+
+- Source check (workflow step 3, after `build_timeline.py`, before rendering): `npx hyperframes media-treatment --selector '#v-<shot>' --analyze --json` on one shot per source clip. Values are not tuned from it and its `suggestedPatch` is not applied: a clip whose `diagnosis` reports a real problem (too dark, blown out, strong colour cast, clip risk) is reported with the numbers and a proposed per-reel `"grade"` override, applied only after approval.
 
 - **Looks, only when the prompt asks**, via `"looks"` in `timeline.json` — alone or combined (`["vivid", "skin-protect"]`):
   - `vivid` — punchier / "HDR" colour (CapCut-style auto adjust 100 %): stronger contrast, highlights/shadows recovery, vibrance +0.5.
