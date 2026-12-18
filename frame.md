@@ -58,7 +58,7 @@ layers:
   order: "footage (.shot) < stickers (z 20) < captions (z 30) < titles (z 31)"
   shots: "one <div class=\"shot\" id=\"w-…\"> per cut (all z-index 1; hand-placed freeze frames / slow-mo shots 2–19), holding a timed <video class=\"clip\"> or still <img class=\"clip\">; zoom/shake animate the wrapper"
   hosts: "full-length sub-compositions in index.html: #stickers (compositions/stickers.html, track 1, data-track-kind=\"graphics\", z 20), #captions (compositions/captions.html, track 6, data-track-kind=\"captions\", z 30), #titles (compositions/titles.html, track 7, data-track-kind=\"graphics\", z 31). Each: <div id=\"stickers\" data-track-kind=\"graphics\" data-composition-id=\"stickers\" data-composition-src=\"compositions/stickers.html\" data-start=\"0\" data-duration=\"…\" data-track-index=\"1\" data-width=\"1080\" data-height=\"1920\" style=\"position: absolute; inset: 0; z-index: 20\"></div>"
-  audio: "voice-over track 2, music track 3, sticker SFX track 4+, title SFX track 8"
+  audio: "voice-over track 2, music track 3, sticker SFX track 4+, title SFX track 8, moment SFX (whoosh, impact, shock, scratch; tools/build_sfx.py) track 10+"
 
 components:
   title:

@@ -307,6 +307,7 @@ def main(argv):
     if total - covered > 0.04:
         notes.append(f"no picture from {covered:.2f} to {total:.2f} s - add b-roll")
     tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0})
+    tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b} for sid, clip, a, b, _ms in shots]  # build_sfx.py
 
     if dry:
         print(f"DRY RUN - nothing written. {len(shots)} shots, {total:.2f} s")
