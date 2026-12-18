@@ -6,7 +6,7 @@ Input JSON (reel timeline seconds):
     {"id": "grapes", "src": "assets/pictures/grapes.png", "start": 5.12, "end": 6.62, "side": "left",
      "sfx": "assets/audio/sfx-cash-register.wav"},
     {"id": "steak", "src": "assets/pictures/sticker-emoji-1f969.png", "start": "F@5.40",
-     "level": "under", "side": "right"},
+     "level": "under"},
     {"id": "bottle", "src": "assets/pictures/bottle.png", "start": 8.6, "end": 10.0, "preset": "fly-across",
      "x": 0, "y": 1040, "w": 100, "h": 330,
      "sfx": [{"src": "assets/audio/swish.mp3", "media_start": 0.3, "fade_out": 0.3}]}
@@ -29,7 +29,10 @@ the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for)
            "low":   box 330×320, bottom y=1580
            "under": box 500×260, top y=1285, under the captions; left x=230 / center / right edge 840
            (high / low / under only when the prompt asks for it)
-  side     "left" | "right" | "center"  (default: pop -> "center"; fly-in -> from x, else "left")
+           Same on every level: a sticker alone on screen is CENTRED; only two on screen together
+           take left (first) and right (second).
+  side     "left" | "right" | "center"  (default: alone -> "center" (pop); pair -> first "left", other "right").
+           Set it only when the prompt names a side or the centre would cover a face.
            default x: left 70, centred on x=540, right edge 888 (right of 888 is the platform icon rail)
   x, y     top-left of the box in px; an explicit y wins over level
   w, h     explicit size (only when asked); one of them alone -> the other from the image aspect

@@ -92,7 +92,7 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 - Default shape: background removed + irregular white outline. A round one from a photo without cutting out (`make_sticker.py --circle`) only on request.
 - Lands on the word it illustrates. On screen 1–1.5 s: leave `end` out (default start + 1.5 s, or the first cut in 1.0–1.5 s).
 - Size: the image is fitted into the level's box (`frame.md › sticker`); don't set `w`/`h` unless asked. Never in the caption band: a `!` from `build_stickers.py` about it must be fixed.
-- Emoji stickers: `make_emoji_sticker.py` (same white outline). Under the captions (`"level": "under"`) when the prompt asks for it.
+- Emoji stickers: `make_emoji_sticker.py` (same white outline). Under the captions (`"level": "under"`) when the prompt asks for it. Same position rule on every level: one sticker alone on screen = centred (no `side`); only two on screen together = first left, second right.
 
 ## Source kit
 
