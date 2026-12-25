@@ -34,6 +34,8 @@ built-in -6 dB because its body stays loud for seconds (the others 0). "trim_db"
 Written between <!-- SFX:moments --> and <!-- /SFX:moments --> in index.html, audio tracks 10+
 (a second track only where two overlap).
 
+Reported with "!": a second impact or scratch, a third shock, a moment within 0.3 s of a sticker sound.
+
 --dry-run prints the whooshes and moments with their reel times and writes nothing (use it for the storyboard).
 
 Usage (from the HyperFrames project root, after build_timeline.py):
@@ -60,17 +62,18 @@ KINDS = {
 }
 GAP, NEAR_OTHER, AFTER_IMPACT, HEAD, TAIL = 6.0, 0.3, 1.5, 0.5, 0.3
 HOOK_HEAD = 1.5
+MAX_PER_REEL = {"impact": 1, "shock": 2, "scratch": 1}   # CLAUDE.md › Audio › Moment SFX
 FIRST_TRACK = 10
 
 
-def other_sfx_times(index):
-    """Start times of sticker and title sounds already written to index.html."""
+def other_sfx_times(index, tags=("stickers", "titles", "extras")):
+    """Start times of sticker, title and extra sounds already written to index.html."""
     try:
         html = open(index, encoding="utf8").read()
     except OSError:
         return []
     out = []
-    for tag in ("stickers", "titles", "extras"):
+    for tag in tags:
         m = re.search(rf"<!-- SFX:{tag} -->(.*?)<!-- /SFX:{tag} -->", html, flags=re.S)
         out += [float(x) for x in re.findall(r'data-start="([\d.]+)"', m.group(1))] if m else []
     return out
@@ -93,8 +96,14 @@ def main(argv):
             sys.exit(f"unknown kind {m['kind']!r} ({' | '.join(KINDS)})")
         moments.append((timeline_map.resolve(m["at"], tmap), m["kind"], m))
     impacts = [t for t, k, _ in moments if k == "impact"]
-    if len(impacts) > 1:
-        print(f"! {len(impacts)} impacts - one per reel is the rule")
+    for kind, most in MAX_PER_REEL.items():
+        n = sum(k == kind for _, k, _ in moments)
+        if n > most:
+            print(f"! {n} x {kind} - max {most} per reel")
+    pops = other_sfx_times(index, ("stickers",))
+    for t, kind, _ in moments:
+        if any(abs(t - p) < NEAR_OTHER for p in pops):
+            print(f"! {kind} at {t:.2f} s lands on a sticker sound - move one by a word")
 
     mode = spec.get("whoosh", "scene")
     if mode not in ("scene", "all", "off"):

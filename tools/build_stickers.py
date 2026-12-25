@@ -15,10 +15,10 @@ Input JSON (reel timeline seconds):
 
 Presets ("preset"). Left out, the preset follows from the screen:
   pop         (default for a sticker alone on screen) centred, scales in place 0→1 with a small turn,
-              0.35 s back.out(2.2), sways 0.6 s, scales out 0.25 s back.in(2) at its end.
+              0.35 s back.out(2.2), sways up to 0.6 s, scales out 0.25 s back.in(2) at its end.
   fly-in      (default when two stickers are on screen together - the first from the left, the other
-              from the right - or when "side" left/right / "x" is given) flies in from its side, 0.42 s back.out(1.7) to a slight tilt, sways 0.6 s, scales out
-              0.25 s back.in(2) at its end.
+              from the right - or when "side" left/right / "x" is given) flies in from its side, 0.42 s back.out(1.7) to a slight tilt, sways up to 0.6 s, scales out
+              0.25 s back.in(2) at its end. On both, a short sticker gets a shorter sway, never a cut-off exit.
   fly-across  crosses the frame left→right on an arc with 1.5 turns over the whole clip (only when
               the prompt asks).
 Position and size (all optional — leave them out for the default). The image is FITTED into the
@@ -78,11 +78,23 @@ LEVELS = {                      # max box (w, h) and vertical anchor
 DEF_LEFT, DEF_RIGHT_EDGE = 70, 888
 UNDER_LEFT, UNDER_RIGHT_EDGE = 230, 840
 DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6
+SWAY, EXIT_LEAD = 0.6, 0.29    # the 0.25 s exit starts this long before the clip ends
 
 
 def rise(w, h):
     """How far a fly-in or pop reaches past its box: up to 6° tilt + back.out scale overshoot (~1.02)."""
     return 0.06 * w + 0.015 * h
+
+
+def settle(a, st, en, entry, sway_rot, exit_rot):
+    """Sway after the entry, then scale out. The sway gives way so the exit ends inside the clip."""
+    out = round(max(en - EXIT_LEAD, st + entry), 4)
+    sway = round(min(SWAY, out - st - entry), 4)
+    lines = []
+    if sway > 0:
+        lines.append(f'    tl.to("{a}", {{ rotation: {sway_rot}, duration: {sway}, ease: "sine.inOut" }}, {round(st + entry, 4)});')
+    lines.append(f'    tl.to("{a}", {{ scale: 0, rotation: {exit_rot}, duration: 0.25, ease: "back.in(2)" }}, {out});')
+    return lines
 
 
 def cuts():
@@ -191,8 +203,7 @@ def main(src, dst, index=None):
             d = 1 if side == "right" else -1
             js += [f"    // {sid}: fly-in from the {'left' if d < 0 else 'right'}",
                    f'    tl.fromTo("{a}", {{ x: {460 * d}, rotation: {35 * d}, scale: 0.8 }}, {{ x: 0, rotation: {6 * d}, scale: 1, duration: 0.42, ease: "back.out(1.7)" }}, {st});',
-                   f'    tl.to("{a}", {{ rotation: {-4 * d}, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.42, 4)});',
-                   f'    tl.to("{a}", {{ scale: 0, rotation: {-20 * d}, duration: 0.25, ease: "back.in(2)" }}, {round(max(en - 0.29, st + 1.02), 4)});']
+                   *settle(a, st, en, 0.42, -4 * d, -20 * d)]
         elif preset == "fly-across":
             dur = round(max(0.6, en - st - 0.1), 2)
             js += [f"    // {sid}: fly-across on an arc with rotation",
@@ -202,8 +213,7 @@ def main(src, dst, index=None):
         elif preset == "pop":
             js += [f"    // {sid}: pop in place",
                    f'    tl.fromTo("{a}", {{ scale: 0, rotation: -12 }}, {{ scale: 1, rotation: 4, duration: 0.35, ease: "back.out(2.2)" }}, {st});',
-                   f'    tl.to("{a}", {{ rotation: -4, duration: 0.6, ease: "sine.inOut" }}, {round(st + 0.35, 4)});',
-                   f'    tl.to("{a}", {{ scale: 0, rotation: 12, duration: 0.25, ease: "back.in(2)" }}, {round(max(en - 0.29, st + 0.95), 4)});']
+                   *settle(a, st, en, 0.35, -4, 12)]
         else:
             sys.exit(f"unknown preset {preset!r} (pop | fly-in | fly-across)")
 

@@ -3,7 +3,7 @@
 Input JSON (reel timeline seconds):
 {
   "titles": [
-    {"id": "hook", "lines": ["QUESTION?!"], "type": "big", "start": 0.0, "end": 3.1},
+    {"id": "hook", "lines": ["QUESTION?!"], "type": "big", "start": 0.0, "end": 1.5},
     {"id": "place", "lines": ["CITY, PLACE"], "emoji": ["1f1ec-1f1ea"], "start": 3.4},
     {"id": "fact", "lines": ["FIRST LINE", "SECOND LINE"], "emoji": ["1f347"], "start": 10.35, "end": 13.25,
      "sfx": "assets/audio/sfx-pop-1.wav"}
@@ -24,7 +24,7 @@ Line width counts the text, then for each emoji a space (0.30 em) once + 1.06 em
 --dry-run: print the line breaks, sizes and warnings only (no timeline_map.json needed, nothing written).
 Use it for the storyboard.
 Emoji: Twemoji codepoints, files assets/pictures/emoji-<code>.svg (tools/fetch_emoji.py), after the last line.
-A warning names any standard title that shrinks all the others (and the size they would have without it).
+More than 2 emoji on one title is reported with "!".
 start, end: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
 end      optional. A title never runs across a cut (cuts from timeline_map.json).
          standard: 3 s - default start + 3 s, or the first cut after start + 0.5 s, or the next title.
@@ -57,6 +57,7 @@ STD_PX = 100       # frame.md › typography.title.px
 BIG_PX = 130       # frame.md › typography.title-big.px
 MAXW = 918
 MAX_LINES = 2
+MAX_EMOJI = 2      # frame.md › components.title.emoji
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
 DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6   # big titles: 1-1.5 s (CLAUDE.md › Titles)
 STD_DUR, STD_MIN, STD_MAX = 3.0, 2.9, 3.1   # standard titles: 3 s
@@ -156,6 +157,8 @@ def main(src, dst=None, index=None, dry=False):
         print(f"  {tid}: {'big' if big else 'standard'} {px}px  {' / '.join(lines)}")
         for w in warn:
             print(f"! title {tid}: {w}")
+        if len(emojis(t)) > MAX_EMOJI:
+            print(f"! title {tid}: {len(emojis(t))} emoji (max {MAX_EMOJI})")
     if dry:
         return
 

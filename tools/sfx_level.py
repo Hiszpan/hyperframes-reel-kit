@@ -7,7 +7,7 @@ under the voice and equally loud next to the others.
            limited so that peak + gain <= PEAK_DB and volume <= 3.98 (+12 dB, HyperFrames maximum)
 
 A 50 ms window is used because LUFS is not meaningful for sounds as short as a pop.
-Used by build_stickers.py and build_titles.py. Needs ffmpeg and numpy.
+Used by build_stickers.py, build_titles.py, build_sfx.py and place_extras.py. Needs ffmpeg and numpy.
 
 Check a file by hand:  python -I tools/sfx_level.py assets/audio/sfx-pop-1.wav [...]
 """
