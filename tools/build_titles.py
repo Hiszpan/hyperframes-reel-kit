@@ -26,10 +26,11 @@ Use it for the storyboard.
 Emoji: Twemoji codepoints, files assets/pictures/emoji-<code>.svg (tools/fetch_emoji.py), after the last line.
 A warning names any standard title that shrinks all the others (and the size they would have without it).
 start, end: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
-end      optional: a title is on screen 1-1.5 s and never runs across a cut - default start + 1.5 s,
-         or the first cut between start + 0.5 and start + 1.5 (cuts from timeline_map.json).
-         On screen < 1.0 or > 1.6 s is reported with "!" (fine when a cut forces it, e.g. a punchline
-         title that ends on the next shot).
+end      optional. A title never runs across a cut (cuts from timeline_map.json).
+         standard: 3 s - default start + 3 s, or the first cut after start + 0.5 s, or the next title.
+         Under 2.9 s is reported with "!": plan the cut so the shot holds the title for 3 s.
+         big (hook, closing question): 1-1.5 s - default start + 1.5 s, or the first cut between
+         start + 0.5 and start + 1.5. Outside 1.0-1.6 s is reported with "!".
 sfx (optional, max 1.0 s): written as <audio> between <!-- SFX:titles --> and <!-- /SFX:titles -->
 in index.html (markers are added before the end of #root if missing). Volume is automatic
 (tools/sfx_level.py); "sfx_trim_db" nudges it (hook whoosh: 6), "sfx_volume" overrides it.
@@ -57,7 +58,8 @@ BIG_PX = 130       # frame.md › typography.title-big.px
 MAXW = 918
 MAX_LINES = 2
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
-DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6   # on screen 1-1.5 s (CLAUDE.md › Titles), same as stickers
+DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6   # big titles: 1-1.5 s (CLAUDE.md › Titles)
+STD_DUR, STD_MIN, STD_MAX = 3.0, 2.9, 3.1   # standard titles: 3 s
 CUT_MIN = 0.5      # a title never runs across a cut: it ends on the first cut after start + 0.5 s
 ORPHAN_CHARS = 2   # a last line of one word with <= 2 letters is a lone short word
 
@@ -159,6 +161,7 @@ def main(src, dst=None, index=None, dry=False):
 
     blocks, js, sfx = [], [], []
     cut_list = cuts()
+    starts = sorted(timeline_map.resolve(t["start"]) for t in titles)
     for i, t in enumerate(titles):
         tid = "tt-" + t.get("id", str(i + 1))
         px, lines = layout[tid]
@@ -167,12 +170,26 @@ def main(src, dst=None, index=None, dry=False):
             lines[-1] += " " + "".join(f'<img class="em" src="assets/pictures/emoji-{c}.svg" alt="" />' for c in emojis(t))
         inner = "<br />".join(f'<span class="ln">{ln}</span>' for ln in lines)
         st = timeline_map.resolve(t["start"])
+        big = t.get("type", "standard") == "big"
         if "end" in t:
             en = timeline_map.resolve(t["end"])
-        else:
+        elif big:
             en = next((c for c in cut_list if st + CUT_MIN < c <= st + DUR), timeline_map.snap(st + DUR))
-        if not DUR_MIN <= en - st <= DUR_MAX:
-            print(f"! title {tid}: on screen {en - st:.2f} s (rule 1-1.5 s)")
+        else:
+            try:
+                with open(timeline_map.MAP, encoding="utf8") as fh:
+                    total = max(s["end"] for s in json.load(fh)["shots"])
+            except (OSError, KeyError, ValueError):
+                total = st + STD_DUR
+            ends = [st + STD_DUR, total] + [c for c in cut_list if c > st + CUT_MIN] + [s for s in starts if s > st]
+            en = timeline_map.snap(min(ends))
+        shortest, longest = (DUR_MIN, DUR_MAX) if big else (STD_MIN, STD_MAX)
+        crossed = [c for c in cut_list if st + 0.02 < c < en - 0.02]
+        if crossed:
+            print(f"! title {tid}: runs across the cut at {crossed[0]:.2f} s - end it there or move the cut")
+        if not shortest <= round(en - st, 2) <= longest:
+            print(f"! title {tid}: on screen {en - st:.2f} s (rule {shortest}-{longest} s)"
+                  + ("" if big else " - move the cut or the title so the shot holds it for 3 s"))
         blocks.append(
             f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 4)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')

@@ -9,7 +9,7 @@ Input JSON (reel timeline seconds):
      "level": "under"},
     {"id": "bottle", "src": "assets/pictures/bottle.png", "start": 8.6, "end": 10.0, "preset": "fly-across",
      "x": 0, "y": 1040, "w": 100, "h": 330,
-     "sfx": [{"src": "assets/audio/swish.mp3", "media_start": 0.3, "fade_out": 0.3}]}
+     "sfx": [{"src": "assets/audio/swish.wav", "media_start": 0.3, "fade_out": 0.3}]}
   ]
 }
 
@@ -66,7 +66,7 @@ import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
 SFX_MAX = 1.0
-KIT_DUR = {"sfx-cash-register.wav": 1.15, "sfx-danger.wav": 1.33}
+KIT_DUR = {"sfx-cash-register.wav": 1.11, "sfx-danger.wav": 1.16}
 POP, POP_PAIR = "assets/audio/sfx-pop-1.wav", "assets/audio/sfx-pop-2.wav"
 CAP_TOP, CAP_BOTTOM, CAP_LEFT, CAP_RIGHT = 1135, 1227, 192, 888   # caption row incl. the active-word box
 LEVELS = {                      # max box (w, h) and vertical anchor

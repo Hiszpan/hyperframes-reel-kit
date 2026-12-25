@@ -17,20 +17,23 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
   | `assets/pictures/` | stickers, emoji, icons, SVGs, freeze frames                   |
   | `assets/fonts/`    | from the kit                                                  |
 
-- Kit sounds (pre-trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
-- Kit moment sounds (in `assets/audio/`, placed by `tools/build_sfx.py`, `› Audio`): `sfx-woosh.mp3` (scene cut), `sfx-cinematic-trailer-impact.mp3` (hook / main reveal), `sfx-shock-woman.mp3` ("wow" after a reveal), `sfx-record-scratch.mp3` (contradiction, twist).
+- Kit sounds (silence trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
+- Kit moment sounds (in `assets/audio/`, placed by `tools/build_sfx.py`, `› Audio`): `sfx-woosh-2.wav` (scene cut), `sfx-cinematic-trailer-impact.wav` (main reveal), `sfx-shock-woman.wav` ("wow" after a reveal), `sfx-record-scratch.wav` (contradiction, twist). `sfx-woosh.wav` is the alternative whoosh.
+- Kit extra sounds (placed by `tools/place_extras.py`, `extras.json › sounds`): `sfx-free-woosh.wav` (hook), `sfx-camera-capture.wav`, `sfx-clock-ticking.wav`, `sfx-rewind.wav`, `sfx-sword-cut.wav`, `sfx-laugh.wav` (mischievous), `sfx-choir.wav` (angels), `sfx-yawn.wav`. Propose them in the storyboard where they fit.
+- A new sound added to the kit has the silence at its start and end cut off.
 - Brand = `frame.md` (fixed atoms). Content, hook, titles, stickers, music and SFX = the reel's prompt.
 - Whatever the prompt does not specify: propose it in the storyboard, don't guess in the render.
 
 ## Workflow
 
-1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames.
+1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
+   - Ask before editing: **hook with zoom-out and whoosh, or without?** Default: with (`frame.md › hook-zoom`).
 2. **Storyboard as a table** (time · exact words · what's on screen · title · sticker + preset · SFX) + differences from the prompt. **No render until approved.**
    - SFX column: propose the moment sounds yourself wherever the prompt names none (`› Audio › Moment SFX`): look at the preview frames and the words, list every proposed impact / shock / scratch with its reason, and the scene cuts that get a whoosh (`build_sfx.py sfx.json --dry-run`).
    - Times come from `build_timeline.py timeline.json --dry-run` (real reel times after pause removal, word times, cut pauses), title line breaks from `build_titles.py titles.json --dry-run`. No estimates.
    - Every `!` shot longer than 3 s: propose b-roll or a jump cut. Every `!` title (more than 2 lines, a word wider than 918 px): ask — shorter text, another word, or a smaller `px` for that title.
    - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
-3. Build: `timeline.json` → `build_timeline.py` → titles and stickers with `tools/` (below) → `sfx.json` → `build_sfx.py` (after titles and stickers, it avoids their sounds) → `--analyze` one shot per clip (`› Colour`) → `check` (0 errors) → snapshots of changed spots → preview in Studio.
+3. Build: write `timeline.json`, `titles.json`, `stickers.json`, `extras.json`, `sfx.json` → `python -I tools/build.py` (runs the tools in order and `check`) → `--analyze` one shot per clip (`› Colour`) → `check` 0 errors → snapshots of changed spots → preview in Studio.
    - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
 5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness.
@@ -48,9 +51,11 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 | Rating card                                      | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
 | Stickers                                         | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html`                                                       |
 | Moment SFX (whoosh, impact, shock, scratch)      | `python -I tools/build_sfx.py sfx.json index.html` (storyboard: `--dry-run`)                                                                  |
+| Hook zoom, zooms, stills, extra sounds, music    | `python -I tools/place_extras.py extras.json index.html`                                                                                      |
+| All of the above in order + `check`              | `python -I tools/build.py`                                                                                                                    |
 | Speed ramp (only on request)                     | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8`       |
 
-JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters: `build_timeline.py` first (titles and stickers anchor to it with `"B@11.50"`), then the rest. Music and hand-placed effects go in `index.html` outside the markers; re-check their times after the cut changes.
+JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters (`build.py` keeps it): `build_timeline.py` first (everything anchors to it with `"B@11.50"`), `place_extras.py` before `build_sfx.py`. Music, zooms, stills and extra sounds go in `extras.json`, not by hand in `index.html`. Anything still placed by hand goes outside the markers; re-check its time after the cut changes.
 The tools write the cut between `<!-- SHOTS -->` / `<!-- VOICE -->` and SFX between the `<!-- SFX:titles -->` / `<!-- SFX:stickers -->` / `<!-- SFX:moments -->` markers in `index.html` (they add the markers themselves). Don't hand-edit what's between the markers.
 
 ## Duplicated values
@@ -75,16 +80,19 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 
 ## Editing
 
-- A cut every 1.5–3 s, no lead-ins. Cut out “um”s, long breaths, pauses, repeated content.
+- A cut every 1.5–3 s, no lead-ins. One exception, the default hook: `timeline.json` starts with `{"id": "L0", "silence": 0.7}` and a b-roll window over it (footage just before the first word); its short-shot `!` is expected. A hook without zoom-out and whoosh has no `L0` and `"hook": false` in `extras.json`. Cut out “um”s, long breaths, pauses, repeated content.
 - Pauses are removed by `build_timeline.py` but leave a short breath: about 0.1 s before a word and 0.2 s after it, so words are never clipped. No shot under 0.8 s just to remove a pause. Protect a punchline hold with `keep`. Read the tool's `!` notes and fix or report them.
-- Clean cuts only. Max 2 punch zooms (where the prompt indicates). A dynamic zoom-out (`frame.md › zoom-out`) only where the prompt asks for one. Freeze frame only on request.
+- Enumerations ("A, B and C") are cut tight, no pauses between the items: split them into separate segments if the tool keeps a pause.
+- A `!` "'out' cuts through sound" blocks the render until that segment end is checked and fixed.
+- Clean cuts only. Max 2 punch zooms (where the prompt indicates). A dynamic zoom-out (`frame.md › zoom-out`) only where the prompt asks for one, on any shot. Freeze frame only on request.
 - Ending with no end card or fade-out: footage keeps playing under the last caption until the final frame.
 
 ## Titles
 
 - Text, type (`standard` / `big`) and entry moment come from the prompt. `big` = hook, optionally the closing question.
 - Fixed sizes from `frame.md`: `standard` 100 px, `big` 130 px. A line wider than 918 px wraps down (max 2 lines). Nothing is shrunk automatically: a title over 2 lines or a word wider than 918 px is a `!` from `build_titles.py` — ask (shorter text, another word, or `px` for that one title). Don't set `px` by hand unless asked.
-- Entry on a word or a cut. On screen 1–1.5 s and never across a cut: leave `end` out (`build_titles.py` ends it at start + 1.5 s, or on the first cut after start + 0.5 s).
+- Entry on a word or a cut; leave `end` out. A title never runs across a cut. `standard`: 3 s on screen; `big` (hook, closing question): 1–1.5 s.
+- **Plan the cuts around the titles**: the shot under a `standard` title must hold it for 3 s from its entry. In the storyboard give each title's shot and its end; where the shot is too short, propose how to get 3 s: enter the title on the cut, `keep` the pause, a longer or later b-roll window, one segment instead of two. A shot longer than 3 s because it carries a title needs no b-roll. Never ship a `!` "on screen under 2.9 s" without the user's consent.
 - A title that names a punchline enters on the punchline word (or the cut onto its shot), never before it: it must not give the joke away ahead of the voice.
 - No lone short word on the last line (“I...”, “Z”): `build_titles.py` reports it with `!` and a better break; use it.
 
@@ -105,10 +113,10 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 ## Audio
 
 - Speech: **−12 LUFS integrated, ≤ −1 dBTP** (gain + limiter, iterative measurement).
-- Music: solo (hook without speech) approx. ×0.85, under speech approx. ×0.2, 0.3 s transition (`data-automation` automation). Cut the music before the punchline if the prompt points to one.
+- Music: one track for the whole reel unless the prompt says otherwise (`extras.json › music`). `place_extras.py` measures each file, so don't set its volume by hand: solo (no speech) ×0.85, under speech ×0.2, 0.3 s transition. Cut the music before the punchline if the prompt points to one (`music_stop`).
 - SFX always below the voice. Exception: the hook whoosh — volume from `sfx_level.py` +6 dB (`trim_db: 6`, or ×2 on the printed volume for a hand-placed `<audio>`).
 - **Moment SFX** (`tools/build_sfx.py`, `sfx.json`; the prompt's `MUSIC AND SFX` wins, otherwise propose them in the storyboard and use judgement, never decoration):
-  - `woosh`: automatic on every **scene cut** (the clip changes: b-roll in/out, another place), not on jump cuts inside one clip; min 3 s apart, never next to a sticker/title sound. `whoosh_skip` drops one, `"whoosh": "off"` none. Peak lands on the cut.
+  - `woosh`: automatic on every **scene cut** (the clip changes: b-roll in/out, another place), not on jump cuts inside one clip; min 6 s apart, never next to a sticker/title sound. `whoosh_skip` drops one, `"whoosh": "off"` none. Peak lands on the cut.
   - `impact`: the hook (first frame or the big title) or the reveal of the reel's main place. At most **one per reel**, never twice.
   - `shock`: on the cut onto a stunning view, or on a surprising fact/number, when the voice reacts or the picture is the payoff ("wow" beat). Max ~2 per reel.
   - `scratch`: only a real turn: a contradiction, "wait, what?", the cut-off before a punchline. Max 1 per reel. Stops the music if the prompt says so.
@@ -116,6 +124,11 @@ With every edit that introduces a new decision (a rule, a change to caption or t
   - Times anchor to words/cuts (`"C@4.2"`, `"C.start"`), like titles and stickers, so they follow the cut.
 - **Everything that pops in or flies in gets a sound effect**: stickers, emoji, cards and any other animated element (titles only when the prompt asks).
 - **One loudness for all of them, measured per reel**: don't set volumes by hand. `build_stickers.py` / `build_titles.py` compute them from each file (`tools/sfx_level.py`); for an `<audio>` you place yourself, run `python -I tools/sfx_level.py <file>` and use the printed volume. Change a single one (`trim_db`) only when asked. Continuous beds (sizzle, rain, street noise) are not pop-in effects: set them by ear, well under the voice.
+
+## Publishing (descriptions, covers)
+
+- Descriptions are a short flowing story about what happens in the reel. No bulleted "what you'll find there" list, even if a skill's template has one.
+- A cover is a frame of the reel. If that frame already has a burnt-in title, add no second text; for other cover text use a frame without a title (usually the first). Yellow text, black outline.
 
 ## Colour
 

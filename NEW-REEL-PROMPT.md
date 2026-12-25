@@ -6,6 +6,7 @@ A sticker with no options = alone on screen: pops in centred at chin level; two 
 ```text
 HOOK
 <shot, text, title (big), sound, effect>
+- zoom-out + whoosh: <yes (default) | no>
 
 SCRIPT
 1. “<words>” — <what's on screen> — sticker: <file from pictures/ [· fly-across] [· left|right = fly in from that side] [· higher|lower|under captions] [· round] | none> — title: <“TEXT” + emoji, standard|big, when | none>
@@ -17,8 +18,14 @@ CUTS
 - (opt.) A range that cuts a sentence in half: <ask (default) | extend to the end of the sentence | keep the range>
 
 MUSIC AND SFX
+- music: <file from audio/ (one for the whole reel) | two files and where they change | none>
 - <file from audio/>: <where, how loud>
 - (opt.) moment SFX: leave empty = Claude proposes them in the storyboard (whoosh on scene cuts, impact on the hook, shock after a reveal, record scratch on a twist). Or name them: <impact | shock | scratch | whoosh off> at <word/shot>
+
+EFFECTS (opt.)
+- zoom-out on: <shot/word>
+- punch zoom on (max 2): <word>
+- photo on screen: <file from pictures/> at <words> [· zoom]
 
 COLOUR (opt.)
 - <vivid | skin-protect | vivid + skin-protect>

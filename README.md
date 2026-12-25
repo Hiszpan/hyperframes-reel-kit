@@ -18,8 +18,10 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/make_emoji_sticker.py` | Claude | Emoji as a sticker with the white outline |
 | `tools/make_rating_card.py` | Claude | Rating card sticker (score, stars, review count) |
 | `tools/build_sfx.py` | Claude | Moment SFX: automatic whoosh on scene cuts, trailer impact (hook), shock (reveal), record scratch (twist) |
+| `tools/place_extras.py` | Claude | Hook zoom + whoosh, punch zooms, zoom-outs, stills, extra sounds, music (measured volume, ducked under speech) |
+| `tools/build.py` | Claude | Rebuilds the whole reel in the right order and runs `check` |
 | `tools/sfx_level.py` | (library) | Same loudness for every pop-in sound effect |
-| `assets/audio/` | Claude | Pre-trimmed sticker sounds (two pops, cash register, danger) and moment sounds (woosh, trailer impact, shock, record scratch) |
+| `assets/audio/` | Claude | Silence-trimmed sticker sounds (two pops, cash register, danger), moment sounds (two whooshes, trailer impact, shock, record scratch), extras (hook whoosh, camera, clock, rewind, sword, laugh, choir, yawn) |
 | `assets/fonts/` | Claude | Montserrat Black + Bold |
 
 New reel: `Reels/<reel>/references/{video,audio,pictures}` → Claude Code session in `<reel>` → paste the prompt.

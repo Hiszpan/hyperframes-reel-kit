@@ -58,14 +58,14 @@ layers:
   order: "footage (.shot) < stickers (z 20) < captions (z 30) < titles (z 31)"
   shots: "one <div class=\"shot\" id=\"w-…\"> per cut (all z-index 1; hand-placed freeze frames / slow-mo shots 2–19), holding a timed <video class=\"clip\"> or still <img class=\"clip\">; zoom/shake animate the wrapper"
   hosts: "full-length sub-compositions in index.html: #stickers (compositions/stickers.html, track 1, data-track-kind=\"graphics\", z 20), #captions (compositions/captions.html, track 6, data-track-kind=\"captions\", z 30), #titles (compositions/titles.html, track 7, data-track-kind=\"graphics\", z 31). Each: <div id=\"stickers\" data-track-kind=\"graphics\" data-composition-id=\"stickers\" data-composition-src=\"compositions/stickers.html\" data-start=\"0\" data-duration=\"…\" data-track-index=\"1\" data-width=\"1080\" data-height=\"1920\" style=\"position: absolute; inset: 0; z-index: 20\"></div>"
-  audio: "voice-over track 2, music track 3, sticker SFX track 4+, title SFX track 8, moment SFX (whoosh, impact, shock, scratch; tools/build_sfx.py) track 10+"
+  audio: "voice-over track 2, music track 3 (second music track 15), sticker SFX track 4+, title SFX track 8, moment SFX (whoosh, impact, shock, scratch; tools/build_sfx.py) track 10+, hook whoosh and extra sounds (tools/place_extras.py) track 16+"
 
 components:
   title:
     typography: "{typography.title}, or {typography.title-big} for the hook (and the closing question if the prompt says)"
     layout: "centred, max 2 lines; a line wider than 918px (incl. emoji) wraps at a space (build_titles.py), the text grows down from y=346; a single word wider than 918px is not shrunk automatically: ask for a smaller px for that title or another word"
     entry: "pop 0.2s — scale 0→1, opacity 0→1, back.out(2.2), transform-origin 50% 30%"
-    exit: "none — hard; on screen 1–1.5s and never across a cut (default end: start + 1.5s, or the first cut after +0.5s)"
+    exit: "none — hard; never across a cut. standard: 3s (the cut is planned so the shot holds it). big: 1–1.5s (default end: start + 1.5s, or the first cut after +0.5s)"
     emoji: "Twemoji SVG <img> after the last line: one space, then 1em × 1em, margin-left 0.06em, vertical-align −0.12em, drop-shadow 0 5px 4px rgba(0,0,0,.4); never system emoji; max 2"
   caption-group:
     typography: "{typography.caption}"
@@ -92,9 +92,12 @@ components:
   punch-zoom:
     values: "scale 1→1.15–1.16, 0.25–0.3s, power3.out, origin on the face (≈50% 38–45%), on the .shot wrapper"
     rule: "max 2 per reel, only where the prompt places emphasis"
+  hook-zoom:
+    values: "scale 1.6→1, 1.1s, expo.out, from 0s, origin ≈50% 35%, on the .shot wrapper(s) of the first 1.1s; with sfx-free-woosh.wav (+6 dB) and the big title from 0s; 0.7s without speech before the first word"
+    rule: "default; asked before editing, off only when the user says so (tools/place_extras.py)"
   zoom-out:
     values: "scale 1.3→1, 1.1s, expo.out (fast start, soft landing), from the cut onto the shot, origin ≈50% 35%, on the .shot wrapper"
-    rule: "only where the prompt asks (reveal of a wide view)"
+    rule: "only where the prompt asks; on any shot, not only wide views"
   speed-ramp:
     values: "pre-rendered by tools/make_ramp.py: normal speed, easeInOutCubic acceleration with frame-averaged motion blur, normal speed again; whoosh on the fastest moment"
     rule: "only where the prompt asks for a speed-up; never data-playback-rate"

@@ -5,16 +5,16 @@ other kit effects, the ones tied to a moment of the story or to a cut:
 
   woosh    a cut that changes the scene (the clip differs from the previous shot: b-roll in/out, another
            clip, another place). Placed AUTOMATICALLY from timeline_map.json - not on jump cuts inside one clip.
-           Its peak lands on the cut (starts 0.15 s earlier).
+           Its peak lands on the cut (sfx-woosh-2.wav).
   impact   cinematic trailer hit: the hook (first frame / first big title), the reveal of the main place.
-           At most once per reel. Plays 2.5 s with a 1.5 s fade (the file is 5 s long).
+           At most once per reel. Plays 2.5 s with a 1.5 s fade (the file is 4.9 s long).
   shock    "wow" reaction (woman gasp): right after a reveal - a stunning view, a surprising number.
   scratch  record scratch: a contradiction, "wait, what?", the turn of a joke. Its onset lands on "at".
 
 Input JSON (sfx.json, times = reel seconds or anchors such as "B@11.50" / "C.start", timeline_map.py):
 {
   "whoosh": "scene",                 # "scene" (default) | "all" (every cut) | "off"
-  "whoosh_gap": 3.0,                 # min seconds between two automatic whooshes (default 3.0)
+  "whoosh_gap": 6.0,                 # min seconds between two automatic whooshes (default 6.0)
   "whoosh_skip": [12.4],             # cuts (reel s, +-0.05) that get no whoosh
   "moments": [
     {"kind": "impact",  "at": 0},
@@ -22,13 +22,13 @@ Input JSON (sfx.json, times = reel seconds or anchors such as "B@11.50" / "C.sta
     {"kind": "scratch", "at": "D@14.20"},
     {"kind": "woosh",   "at": 5.2},                       # hand-placed whoosh (peak at 5.2)
     {"kind": "shock",   "at": 8.0, "trim_db": 2, "dur": 0.8, "fade_out": 0.2,
-     "src": "assets/audio/other.mp3"}                     # all optional
+     "src": "assets/audio/other.wav", "onset": 0.1}       # all optional
   ]
 }
 
 Automatic whooshes are skipped when they would land within 0.3 s of a sticker / title sound already in
-index.html (SFX:stickers / SFX:titles blocks - run build_stickers.py and build_titles.py first), within
-whoosh_gap of the previous whoosh, within 1.5 s after an impact, or in the first 0.5 s / last 0.3 s.
+index.html (SFX:stickers / SFX:titles / SFX:extras blocks - run those tools first), within
+whoosh_gap of the previous whoosh, within 1.5 s after an impact, or in the first 0.5 s (1.5 s after the hook whoosh) / last 0.3 s.
 Volume is automatic (tools/sfx_level.py), the same measurement as every other effect; the impact has a
 built-in -6 dB because its body stays loud for seconds (the others 0). "trim_db" / "volume" only when asked.
 Written between <!-- SFX:moments --> and <!-- /SFX:moments --> in index.html, audio tracks 10+
@@ -52,13 +52,14 @@ from build_stickers import media_len, write_block  # noqa: E402
 AUDIO = "assets/audio/"
 # onset: where the sound "happens" inside the file (s); it is put on the moment. dur: played length (s).
 KINDS = {
-    "woosh":   {"src": AUDIO + "sfx-woosh.mp3", "onset": 0.15, "dur": 0.57, "trim_db": 0},
-    "impact":  {"src": AUDIO + "sfx-cinematic-trailer-impact.mp3", "onset": 0.05, "dur": 2.5, "fade_out": 1.5,
+    "woosh":   {"src": AUDIO + "sfx-woosh-2.wav", "onset": 0.085, "dur": 0.29, "trim_db": 0},
+    "impact":  {"src": AUDIO + "sfx-cinematic-trailer-impact.wav", "onset": 0.01, "dur": 2.5, "fade_out": 1.5,
                 "trim_db": -6},
-    "shock":   {"src": AUDIO + "sfx-shock-woman.mp3", "onset": 0.10, "dur": 1.05, "trim_db": 0},
-    "scratch": {"src": AUDIO + "sfx-record-scratch.mp3", "onset": 0.15, "dur": 1.3, "fade_out": 0.25, "trim_db": 0},
+    "shock":   {"src": AUDIO + "sfx-shock-woman.wav", "onset": 0.01, "dur": 0.54, "trim_db": 0},
+    "scratch": {"src": AUDIO + "sfx-record-scratch.wav", "onset": 0.0, "dur": 1.3, "fade_out": 0.25, "trim_db": 0},
 }
-GAP, NEAR_OTHER, AFTER_IMPACT, HEAD, TAIL = 3.0, 0.3, 1.5, 0.5, 0.3
+GAP, NEAR_OTHER, AFTER_IMPACT, HEAD, TAIL = 6.0, 0.3, 1.5, 0.5, 0.3
+HOOK_HEAD = 1.5
 FIRST_TRACK = 10
 
 
@@ -69,7 +70,7 @@ def other_sfx_times(index):
     except OSError:
         return []
     out = []
-    for tag in ("stickers", "titles"):
+    for tag in ("stickers", "titles", "extras"):
         m = re.search(rf"<!-- SFX:{tag} -->(.*?)<!-- /SFX:{tag} -->", html, flags=re.S)
         out += [float(x) for x in re.findall(r'data-start="([\d.]+)"', m.group(1))] if m else []
     return out
@@ -104,12 +105,14 @@ def main(argv):
     placed = [t for t, k, _ in moments if k == "woosh"]
     shots = sorted(tmap["shots"], key=lambda s: s["start"])
     auto = []
+    hooked = os.path.exists(index) and 'id="sfx-x-hook"' in open(index, encoding="utf8").read()
+    head = HOOK_HEAD if hooked else HEAD
     for prev, nxt in zip(shots, shots[1:]):
         t = nxt["start"]
         if mode == "off" or (mode == "scene" and prev["clip"] == nxt["clip"]):
             continue
         why = (f"skipped (listed)" if any(abs(t - s) <= 0.05 for s in skip)
-               else "skipped (edge of the reel)" if t < HEAD or t > total - TAIL
+               else "skipped (edge of the reel)" if t < head or t > total - TAIL
                else "skipped (next to a sticker/title/moment sound)" if any(abs(t - b) < NEAR_OTHER for b in busy)
                else "skipped (right after the impact)" if any(0 <= t - i < AFTER_IMPACT for i in impacts)
                else f"skipped (< {gap} s after another whoosh)" if any(abs(t - p) < gap for p in placed + auto)
@@ -123,7 +126,7 @@ def main(argv):
 
     items = []
     for t, kind, o in moments:
-        k = {**KINDS[kind], **{x: o[x] for x in ("src", "dur", "fade_out", "trim_db") if x in o}}
+        k = {**KINDS[kind], **{x: o[x] for x in ("src", "dur", "fade_out", "trim_db", "onset") if x in o}}
         start = round(max(0.0, t - k["onset"]), 2)
         ms = round(max(0.0, k["onset"] - t), 2)        # moment too close to 0: skip the front of the file
         dur = round(min(k["dur"], max(0.05, media_len(k["src"]) - ms)), 2)

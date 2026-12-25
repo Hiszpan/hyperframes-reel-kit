@@ -20,6 +20,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
     {"id": "D", "clip": "0505", "in": 12.1, "out": 18.65,
      "keep": [[18.2, 18.65]],                                 # never cut here (punchline hold)
      "cut_pauses": true,                                      # default
+     "gain_db": 0,                                            # level of this segment against the others
      "words": [["Hello", 12.2, 12.6]]}                        # optional: replaces Whisper for this segment
   ],
   "broll":       [{"id": "ruin", "clip": "0500", "from": "A.start", "to": 1.8, "in": 18.0}],
@@ -306,7 +307,9 @@ def main(argv):
                          f"propose b-roll or a jump cut in the storyboard")
     if total - covered > 0.04:
         notes.append(f"no picture from {covered:.2f} to {total:.2f} s - add b-roll")
-    tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0})
+    # a join where the same footage simply runs on (hook lead -> first words) is not a visible cut
+    seamless = {b[2] for a, b in zip(shots, shots[1:]) if a[1] == b[1] and abs(a[4] + a[3] - a[2] - b[4]) < 0.05}
+    tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0} - seamless)
     tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b} for sid, clip, a, b, _ms in shots]  # build_sfx.py
 
     if dry:
@@ -355,6 +358,7 @@ def main(argv):
     # voice track
     with tempfile.TemporaryDirectory() as tmp:
         inputs, chain = [], []
+        seg_gain = {s["id"]: s.get("gain_db", 0) for s in spec["segments"]}
         for k, p in enumerate(tmap["pieces"]):
             d = round(p["end"] - p["start"], 4)
             if p["clip"]:
@@ -362,7 +366,7 @@ def main(argv):
             else:
                 inputs += ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=48000:cl=stereo"]
             chain.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{d},"
-                         f"asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st={max(0, round(d - 0.02, 4))}:d=0.02[a{k}]")
+                         f"asetpts=PTS-STARTPTS,volume={seg_gain[p['seg']]}dB,afade=t=in:d=0.015,afade=t=out:st={max(0, round(d - 0.02, 4))}:d=0.02[a{k}]")
         n = len(chain)
         graph = ";".join(chain) + ";" + "".join(f"[a{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1[o]"
         raw = os.path.join(tmp, "raw.wav")
