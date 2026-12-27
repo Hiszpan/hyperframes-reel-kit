@@ -75,3 +75,27 @@ def closer(path, t0, t1, force=False):
     if problem and not force:
         return None, problem
     return (round(x, 4), round(y, 4), round(size, 4)), None
+
+
+def covers(box, t0, t1, shots, clips):
+    """True if box (x, y, w, h in px) lies on a face for at least half of reel seconds t0..t1; a brush is fine.
+
+    shots: timeline_map.json > shots (with their face zoom), clips: timeline.json > clips."""
+    bx0, by0, bx1, by1 = box[0] / 1080, box[1] / 1920, (box[0] + box[2]) / 1080, (box[1] + box[3]) / 1920
+    looks = max(2, round((t1 - t0) * 4))
+    hits = 0
+    for k in range(looks):
+        t = t0 + (k + .5) * (t1 - t0) / looks
+        s = next((s for s in shots if s["start"] <= t < s["end"]), None)
+        if s is None:
+            continue
+        found = rows(clips[s["clip"]])
+        i = round((s["in"] + t - s["start"]) * RATE)
+        cx, cy, size = s.get("crop") or (0, 0, 1)
+        for x, y, w, h in found[min(i, len(found) - 1)] if found else []:
+            x, y, w, h = (x - cx) / size, (y - cy) / size, w / size, h / size
+            # the detector's box ends at the eyebrows: 0.1 more for the forehead; 0.1 at the other edges may be touched
+            if h > .08 and x + .1 * w < bx1 and x + .9 * w > bx0 and y - .1 * h < by1 and y + .9 * h > by0:
+                hits += 1
+                break
+    return hits >= looks / 2

@@ -12,7 +12,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/timeline_map.py` | (library) | Time anchors (`"B@11.50"`) for titles and stickers |
 | `tools/build_captions.py` | Claude | Captions in the brand style |
 | `tools/build_titles.py` | Claude | Titles: fixed sizes, emoji, pop, `standard` 3 s / `big` 1–1.5 s on screen, lone-short-word check |
-| `tools/build_stickers.py` | Claude | Stickers: pop (alone, centred) / fly-in (pairs, sides) / fly-across, default, higher/lower or under-captions position, SFX |
+| `tools/build_stickers.py` | Claude | Stickers: pop (alone, centred) / fly-in (pairs, sides) / fly-across, default, higher/lower or under-captions position, SFX, warning when one covers a face |
 | `tools/make_ramp.py` | Claude | Speed ramp (only on request): eased acceleration with motion blur, pre-rendered from the original |
 | `tools/make_sticker.py` | Claude | Sticker with a white outline: cut-out (default) or round |
 | `tools/fetch_emoji.py` | Claude | Twemoji SVGs into `assets/pictures/` |

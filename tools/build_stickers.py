@@ -37,6 +37,7 @@ the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for)
   x, y     top-left of the box in px; an explicit y wins over level
   w, h     explicit size (only when asked); one of them alone -> the other from the image aspect
   A box that still reaches into the caption band (explicit x/y/w/h) is reported with "!".
+  A sticker on a face for half of its time or more is reported with "!" and the free places (faces.py, Windows only).
 start, end, at: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
 end      optional: default start + 1.5 s, or the first cut between start + 1.0 and start + 1.5
          (cuts from timeline_map.json). A fly-in or pop on screen < 1.0 or > 1.6 s is reported with "!".
@@ -62,6 +63,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import faces  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
@@ -105,6 +107,18 @@ def cuts():
         return []
 
 
+def footage():
+    """(shots, clips) of the reel for the face check, or None when it cannot be made."""
+    try:
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            shots = json.load(fh)["shots"]
+        with open("timeline.json", encoding="utf8") as fh:
+            clips = json.load(fh)["clips"]
+    except (OSError, KeyError, ValueError):
+        return None
+    return (shots, clips) if faces.available() and all("in" in s for s in shots) else None
+
+
 def media_len(path, default=1.0):
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
@@ -134,7 +148,7 @@ def main(src, dst, index=None):
     data = json.load(open(src, encoding="utf8"))
     css, blocks, js, sfx = [], [], [], []
 
-    cut_list = cuts()
+    cut_list, film = cuts(), footage()
     for s in data["stickers"]:
         s["start"] = timeline_map.resolve(s["start"])
         if "end" in s:
@@ -193,6 +207,12 @@ def main(src, dst, index=None):
                 print(f"! sticker {sid}: box {x},{y} {w}x{h} reaches into the caption band (y {CAP_TOP}-{CAP_BOTTOM})")
             if not DUR_MIN <= en - st <= DUR_MAX:
                 print(f"! sticker {sid}: on screen {en - st:.2f} s (rule 1-1.5 s)")
+            if film and faces.covers((x, y, w, h), st, en, *film):
+                free = [name for name, fx, fy in (("side left", DEF_LEFT, y), ("side right", DEF_RIGHT_EDGE - w, y),
+                                                  ("level low", x, LEVELS["low"]["bottom"] - h))
+                        if not faces.covers((fx, fy, w, h), st, en, *film)]
+                print(f"! sticker {sid}: covers a face at {st:.2f} s - "
+                      + (f"free there: {', '.join(free)}" if free else "no free place, show it on another word"))
         css.append(f'    #{box} {{ left: {x}px; top: {y}px; width: {w}px; height: {h}px; }}')
         blocks.append(
             f'    <div id="{box}" class="stk clip" data-start="{st}" data-duration="{round(en - st, 4)}" data-layout-ignore>\n'
