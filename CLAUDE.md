@@ -28,6 +28,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 ## Workflow
 
 1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
+   - Run `python -I tools/tracks.py ../references/audio/<music>` for every track the reel may use and ask about each `! ASK` line (`› Audio`).
    - Ask before editing: **hook with zoom-out and whoosh, or without?** Default: with (`frame.md › hook-zoom`).
 2. **Storyboard as a table** (time · exact words · what's on screen · title · sticker + preset · SFX) + differences from the prompt. **No render until approved.**
    - Show it on the **preview page** too: `python -I tools/preview.py` (works from the first `timeline.json`), then `--serve` in the background, http://localhost:8780. Give every segment and b-roll a short `"description"` (and a `"note"` where the user has to decide something). Rebuild the page after every change of a JSON file; the open page reloads itself.
@@ -53,6 +54,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 | Rating card                                      | `python -I tools/make_rating_card.py assets/pictures/rating-card.png --rating 5 --count "…" --source "…"` (real figures from the prompt only) |
 | Stickers                                         | `python -I tools/build_stickers.py stickers.json compositions/stickers.html index.html`                                                       |
 | Moment SFX (whoosh, impact, shock, scratch)      | `python -I tools/build_sfx.py sfx.json index.html` (storyboard: `--dry-run`)                                                                  |
+| Where a music track really starts                | `python -I tools/tracks.py ../references/audio/x.mp3`                                                                                         |
 | Hook zoom, zooms, stills, extra sounds, music    | `python -I tools/place_extras.py extras.json index.html`                                                                                      |
 | All of the above in order + `check`              | `python -I tools/build.py`                                                                                                                    |
 | Preview page: table, rough cut, raw clips, render | `python -I tools/preview.py`, then `python -I tools/preview.py --serve`                                                                         |
@@ -119,7 +121,7 @@ With every edit that introduces a new decision (a rule, a change to caption or t
 ## Audio
 
 - Speech: **−12 LUFS integrated, ≤ −1 dBTP** (gain + limiter, iterative measurement).
-- Music: one track for the whole reel unless the prompt says otherwise (`extras.json › music`). `place_extras.py` measures each file, so don't set its volume by hand: solo (no speech) ×0.85, under speech ×0.2, 0.3 s transition. Cut the music before the punchline if the prompt points to one (`music_stop`).
+- Music: one track for the whole reel unless the prompt says otherwise (`extras.json › music`). `place_extras.py` measures each file, so don't set its volume by hand: solo (no speech) ×0.85, under speech ×0.2, 0.3 s transition. **A track plays its main part at once**: silence and a lead-in up to 3 s are skipped automatically (`tools/tracks.py`). A `! ASK about "x.mp3": it builds up for 7 s, suggest "start_at": 7.7` line: tell the user in plain words which track builds up, how long and what is on screen there, propose the second, wait for the answer and write it as `start_at` (0 = from the beginning). Until then it plays from its first sound. Cut the music before the punchline if the prompt points to one (`music_stop`).
 - SFX always below the voice. Exception: the hook whoosh — volume from `sfx_level.py` +6 dB (`trim_db: 6`, or ×2 on the printed volume for a hand-placed `<audio>`).
 - **Moment SFX** (`tools/build_sfx.py`, `sfx.json`; the prompt's `MUSIC AND SFX` wins, otherwise propose them in the storyboard and use judgement, never decoration):
   - `woosh`: automatic on every **scene cut** (the clip changes: b-roll in/out, another place), not on jump cuts inside one clip; min 6 s apart, never next to a sticker/title sound. `whoosh_skip` drops one, `"whoosh": "off"` none. Peak lands on the cut.

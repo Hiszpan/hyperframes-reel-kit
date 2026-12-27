@@ -20,6 +20,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/make_rating_card.py` | Claude | Rating card sticker (score, stars, review count) |
 | `tools/build_sfx.py` | Claude | Moment SFX: automatic whoosh on scene cuts, trailer impact (hook), shock (reveal), record scratch (twist) |
 | `tools/place_extras.py` | Claude | Hook zoom + whoosh, punch zooms, zoom-outs, stills, extra sounds, music (measured volume, ducked under speech) |
+| `tools/tracks.py` | Claude | Finds where the main part of a music track begins; asks about one that builds up slowly |
 | `tools/build.py` | Claude | Rebuilds the whole reel in the right order, refreshes the preview and runs `check` |
 | `tools/preview.py`, `preview.html` | You and Claude | Preview page before any render: the storyboard table next to a player with the rough cut, the raw clips and the newest render |
 | `tools/sfx_level.py` | (library) | Same loudness for every pop-in sound effect |

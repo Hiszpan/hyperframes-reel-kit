@@ -18,6 +18,9 @@ Every key is optional:
 Music: volume is measured per file (integrated loudness -> MUSIC_LUFS), so every track sounds equally loud.
 x0.85 where nobody speaks, x0.2 under speech (0.3 s transition); speech = the words in words.json, gaps
 shorter than SOLO_GAP stay ducked. Two tracks crossfade over 0.8 s.
+"start_at" (second of the track) left out: silence and a lead-in up to 3 s are skipped, so the main part plays at once
+(tools/tracks.py). A longer build-up plays from its first sound and prints "! ASK about ...": ask the user, then write
+their choice as "start_at" (0 = from the beginning).
 Sounds get the same automatic volume as every other effect (tools/sfx_level.py).
 
 Writes between <!-- STILLS -->, <!-- MUSIC -->, <!-- SFX:extras --> and // EXTRAS:zoom markers; re-run after
@@ -35,12 +38,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
+import tracks  # noqa: E402
 from build_stickers import media_len, write_block  # noqa: E402
 
 HOOK_SFX = "assets/audio/sfx-free-woosh.wav"
 HOOK_SCALE, ZOOM_SCALE, ZOOM_DUR = 1.6, 1.3, 1.1     # frame.md › hook-zoom / zoom-out
 PUNCH_SCALE, PUNCH_DUR = 1.15, 0.28                  # frame.md › punch-zoom
-MUSIC_LUFS, SOLO, UNDER, DUCK, XFADE = -8.7, 0.85, 0.2, 0.3, 0.8
+MUSIC_LUFS, SOLO, UNDER, DUCK = -8.7, 0.85, 0.2, 0.3
 SOLO_GAP = 2.0                                       # a silence shorter than this keeps the music ducked
 FIRST_TRACK, MUSIC_TRACKS = 16, (3, 15)
 SHOT = re.compile(r'<div class="shot" id="(w-[^"]+)"[^>]*><video id="v-[^"]+" class="clip" src="[^"]+" '
@@ -106,21 +110,11 @@ def level_at(pts, t):
 
 
 def music_block(spec, tmap, total):
-    music = spec.get("music")
-    if not music:
-        return ""
-    tracks = [{"src": music}] if isinstance(music, str) else music
-    stop = timeline_map.resolve(spec["music_stop"], tmap) if "music_stop" in spec else total
-    pts, out = envelope(total), []
-    for i, m in enumerate(tracks):
-        a = timeline_map.resolve(m.get("from", 0), tmap)
-        b = timeline_map.resolve(m["to"], tmap) if "to" in m else total
-        start = round(max(0.0, a - XFADE / 2) if i else a, 3)
-        end = b + XFADE / 2 if i < len(tracks) - 1 else b
-        end = round(min(end, stop, total), 3)
-        if end <= start:
-            continue
-        offset = m.get("start_at", 0)
+    pts, out = envelope(total) if spec.get("music") else [], []
+    for m in tracks.parts(spec, tmap, total):
+        i, start, end, offset = m["i"], m["start"], m["end"], m["offset"]
+        if m["ask"]:
+            print("!", m["ask"])
         if media_len(m["src"]) - offset < end - start:
             print(f"! music {m['src']} is shorter than its part of the reel")
         vol = round(min(sfx_level.MAX_VOL, 10 ** ((MUSIC_LUFS - loudness(m["src"])) / 20)), 3)
@@ -128,14 +122,14 @@ def music_block(spec, tmap, total):
         lane = [(start, level_at(pts, start)), *inside, (end, level_at(pts, end))]
         data = json.dumps({"version": 1, "lanes": [{"target": "volume", "points": [
             {"t": round(t - start, 3), "v": round(v, 3)} for t, v in lane]}]}, separators=(",", ":"))
-        fade_in = f' data-fade-in="{XFADE}"' if i else ""
-        fade_out = 0.1 if end == round(stop, 3) and stop < total else XFADE if i < len(tracks) - 1 else 0.4
+        fade_in = f' data-fade-in="{tracks.XFADE}"' if i else ""
+        fade_out = 0.1 if m["cut"] else 0.4 if m["last"] else tracks.XFADE
         attrs = f' data-media-start="{offset}"' if offset else ""
         out.append(f'      <audio id="music-{i + 1}" class="clip" src="{m["src"]}" data-start="{start}" '
                    f'data-duration="{round(end - start, 3)}"{attrs}{fade_in} data-fade-out="{fade_out}" '
                    f'data-track-index="{MUSIC_TRACKS[i % 2]}" data-volume="{vol}" '
                    f'data-automation="{data.replace(chr(34), "&quot;")}"></audio>')
-        print(f"  music {m['src']}: {start:.2f}-{end:.2f}, volume {vol}")
+        print(f"  music {m['src']}: {start:.2f}-{end:.2f}, from second {offset} of the track, volume {vol}")
     return "\n".join(out)
 
 
