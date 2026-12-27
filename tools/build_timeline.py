@@ -28,6 +28,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "fix":         {"wrong": "right"},                          # transcript spelling, whole words
   "no_caption":  [["S.start", "S.end"]],
   "face_zoom":   true,                                        # default; false = off, or {"force": [clips], "skip": [shots]}
+  "beat":        true,                                        # default; false = off (also on one b-roll)
   "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
   "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
 }
@@ -44,6 +45,9 @@ Face zoom (frame.md › face-zoom): where the same clip runs on after a cut, eve
 Never in the hook (first 1.1 s) or on a shot with a punch zoom or zoom-out of extras.json. A shot whose face would not
 stay whole gets no zoom and its clip a "! ASK" line; when the user wants it anyway: "face_zoom": {"force": ["<clip>"]}.
 "skip" lists shot ids that stay wide. Needs Windows (faces.py).
+
+Beat: a b-roll edge moves by up to 0.25 s onto the nearest beat of the music in extras.json, but only where nobody
+speaks between the old and the new place. The voice, its cuts and every edge under speech stay where they are.
 
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
@@ -68,8 +72,10 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import beats  # noqa: E402
 import faces  # noqa: E402
 import timeline_map  # noqa: E402
+import tracks  # noqa: E402
 
 FPS = 30
 LUFS = -12.0
@@ -121,6 +127,7 @@ PROXY_SCALE = "scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int:sws_di
 PROXY_X264 = ["-c:v", "libx264", "-preset", "slow", "-crf", "10", "-tune", "film", "-x264-params", "aq-mode=3",
               "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 HOOK_ZOOM = 1.1                           # frame.md › hook-zoom: no face zoom under it
+BEAT_MAX, MIN_BEAT_SHOT = 0.25, 1.2          # CLAUDE.md › Editing: cuts on the beat
 LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
@@ -199,7 +206,7 @@ def fix_word(fix, text):
     return lead + fix[core] + tail if core in fix else text
 
 
-def captions(spec, tmap):
+def captions(spec, tmap, quiet=False):
     """Groups of max 3 words in reel time, broken at punctuation, cuts of 0.5 s and segment edges."""
     fix = spec.get("fix", {})
     cache, groups = {}, []
@@ -209,6 +216,8 @@ def captions(spec, tmap):
         words = seg.get("words")
         if words is None:
             path = spec.get("transcripts", {}).get(seg["clip"])
+            if not path and quiet:
+                continue
             if not path:
                 print(f"! {seg['id']}: no transcript for clip {seg['clip']} - no captions")
                 continue
@@ -270,6 +279,69 @@ def put_block(page, tag, body, old_hash, force):
     return page[:m.start(1)] + "\n" + body + "\n      " + page[m.end(1):]
 
 
+def extras():
+    if not os.path.exists("extras.json"):
+        return {}
+    with open("extras.json", encoding="utf8") as fh:
+        return json.load(fh)
+
+
+def on_beat(spec, tmap, windows, total, moved):
+    """Move b-roll edges [[start, end, b-roll]] onto beats where nobody speaks; lists the changes in moved."""
+    if spec.get("beat", True) is False or not windows:
+        return
+    marks = []
+    for m in tracks.parts(extras(), tmap, total):
+        if os.path.exists(m["src"]):
+            found = tracks.cached(m["src"], "beats", lambda x: [round(float(b), 3) for b in beats.beats(x)])
+            marks += [m["start"] + b - m["offset"] for b in found if m["start"] <= m["start"] + b - m["offset"] <= m["end"]]
+    if not marks:
+        return
+    talk = [(g[0][1] - 0.1, g[-1][2] + 0.15) for g in captions(spec, tmap, quiet=True)]
+    known = {s["id"] for s in spec["segments"] if "silence" in s or "words" in s
+             or spec.get("transcripts", {}).get(s["clip"])}
+    talk += [(p["start"], p["end"]) for p in tmap["pieces"] if p["seg"] not in known]       # nobody knows: leave it
+    edges = {}
+    for w in windows:
+        for side in (0, 1):
+            edges.setdefault(w[side], []).append((w, side))
+    for t in sorted(edges):
+        users = edges[t]
+        if t <= 0 or t >= total or any(w[2].get("beat", True) is False for w, _ in users):
+            continue
+        for x in sorted((frame(m) for m in marks if abs(m - t) <= BEAT_MAX), key=lambda m: abs(m - t)):
+            lo, hi = min(t, x), max(t, x)
+            if any(lo < e and hi > s for s, e in talk):
+                continue
+            # the picture under the moved part: a camera shot, or two b-rolls that share this edge
+            bare = any(p["clip"] is None and p["start"] < hi and p["end"] > lo for p in tmap["pieces"])
+            shared = {side for _, side in users} == {0, 1}
+            grows = all((x > t) == (side == 1) for _, side in users)
+            if bare and not shared and not grows:
+                continue
+            new = [(x, w[1]) if side == 0 else (w[0], x) for w, side in users]
+            if any(b - a < min(MIN_BEAT_SHOT, w[1] - w[0]) for (a, b), (w, _) in zip(new, users)):
+                continue
+            if any(w is not o and a < o[1] and b > o[0] and all(o is not u for u, _ in users)
+                   for (a, b), (w, _) in zip(new, users) for o in windows):
+                continue                         # would run over another b-roll
+            if any(b - a > clip_len(spec["clips"][w[2]["clip"]]) - w[2]["in"] for (a, b), (w, _) in zip(new, users)):
+                continue
+            if x != t:
+                moved.append(f"{' / '.join(w[2]['id'] + (' end' if side else ' start') for w, side in users)}: "
+                             f"{t:.2f} -> {x:.2f}")
+                for w, side in users:
+                    w[side] = x
+            break
+
+
+def clip_len(path, seen={}):
+    if path not in seen:
+        seen[path] = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                           path], capture_output=True, text=True, check=True).stdout)
+    return seen[path]
+
+
 def face_zooms(spec, shots, tmap, seamless, notes):
     """{shot id: crop} - alternates wide / closer over consecutive shots of one clip."""
     opt = spec.get("face_zoom", True)
@@ -279,12 +351,9 @@ def face_zooms(spec, shots, tmap, seamless, notes):
         notes.append("no face zooms: face detection needs Windows")
         return {}
     opt = opt if isinstance(opt, dict) else {}
-    extras = {}
-    if os.path.exists("extras.json"):
-        with open("extras.json", encoding="utf8") as fh:
-            extras = json.load(fh)
+    more = extras()
     moving = [timeline_map.resolve(p["at"] if isinstance(p, dict) else p, tmap)
-              for p in extras.get("punch", []) + extras.get("zoom_out", [])]
+              for p in more.get("punch", []) + more.get("zoom_out", [])]
     crops, asked, closer = {}, {}, False
     for prev, (sid, clip, a, b, ms) in zip([None] + shots, shots):
         if prev is None or prev[1] != clip or a - prev[3] > 0.04:
@@ -342,8 +411,10 @@ def plan(spec):
             k = per_seg.get(p["seg"], 0)
             per_seg[p["seg"]] = k + 1
             shots.append((f"{p['seg'].lower()}{k}", p["clip"], p["start"], p["end"], p["in"]))
-    for br in spec.get("broll", []):
-        st, en = (frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to"))
+    windows = [[*(frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to")), br] for br in spec.get("broll", [])]
+    tmap["beat"] = []
+    on_beat(spec, tmap, windows, total, tmap["beat"])
+    for st, en, br in windows:
         cut = []
         for sid, clip, a, b, ms in shots:
             if b <= st or a >= en:
@@ -397,6 +468,8 @@ def main(argv):
             print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid]))
         for r in removed or ["no pauses cut"]:
             print("  pause", r)
+        for m in tmap["beat"]:
+            print("  on the beat:", m)
         for g in captions(spec, tmap):
             print("  " + "  ".join(f"{w[0]} {w[1]:.2f}" for w in g))
         for note in notes:
@@ -475,6 +548,8 @@ def main(argv):
         print(f"  {sid}: {v['start']:.2f}-{v['end']:.2f}")
     for r in removed or ["no pauses cut"]:
         print("  pause", r)
+    for m in tmap["beat"]:
+        print("  on the beat:", m)
     for sid, crop in crops.items():
         if crop:
             print(f"  shot {sid}{closer_text(crop)}")

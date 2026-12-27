@@ -76,6 +76,9 @@ def cached(path, name, fn):
 
 def start_of(path):
     """(second to start from, None or the "ASK" line)."""
+    if not os.path.exists(path):
+        print(f"! music {path} not found")
+        return 0.0, None
     start, slow = cached(path, "start", lambda x: music_start(x, RATE))
     ask = slow and (f'ASK about "{os.path.basename(path)}": it builds up for {slow - start:.0f} s, '
                     f'suggest "start_at": {slow}')
