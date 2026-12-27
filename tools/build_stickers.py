@@ -223,6 +223,8 @@ def main(src, dst, index=None):
         if isinstance(items, str):
             items = [{"src": items}]
         for k, it in enumerate(items):
+            if sfx_level.missing(it["src"]):
+                continue
             at = it.get("at", "start")
             t = st if at == "start" else timeline_map.resolve(at)
             ms = it.get("media_start", 0)

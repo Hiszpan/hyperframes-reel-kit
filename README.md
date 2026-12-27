@@ -21,8 +21,10 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/place_extras.py` | Claude | Hook zoom + whoosh, punch zooms, zoom-outs, stills, extra sounds, music (measured volume, ducked under speech) |
 | `tools/build.py` | Claude | Rebuilds the whole reel in the right order and runs `check` |
 | `tools/sfx_level.py` | (library) | Same loudness for every pop-in sound effect |
-| `assets/audio/` | Claude | Silence-trimmed sticker sounds (two pops, cash register, danger), moment sounds (two whooshes, trailer impact, shock, record scratch), extras (hook whoosh, camera, clock, rewind, sword, laugh, choir, yawn) |
+| `assets/audio/` | Claude | Your sound effects; names, required and optional ones in [assets/audio/README.md](assets/audio/README.md) |
 | `assets/fonts/` | Claude | Montserrat Black + Bold |
+
+**Sounds are not included.** After you download the kit, put your own into `assets/audio/` (for example from [Pixabay](https://pixabay.com/sound-effects/)): 4 are required, 13 optional, listed in [assets/audio/README.md](assets/audio/README.md).
 
 New reel: `Reels/<reel>/references/{video,audio,pictures}` → Claude Code session in `<reel>` → paste the prompt.
 Requirements: Python 3 + Pillow + numpy, ffmpeg, Node.

@@ -11,6 +11,7 @@ Used by build_stickers.py, build_titles.py, build_sfx.py and place_extras.py. Ne
 
 Check a file by hand:  python -I tools/sfx_level.py assets/audio/sfx-pop-1.wav [...]
 """
+import os
 import subprocess
 import sys
 
@@ -21,6 +22,17 @@ PEAK_DB = -6.0       # peak ceiling after gain (dBFS)
 MAX_VOL = 3.98
 RATE = 48000
 WIN = int(RATE * 0.05)
+REPORTED = set()
+
+
+def missing(path):
+    """True, with a "!" line, if a sound is not there: the kit is shared without its sound files."""
+    if os.path.exists(path):
+        return False
+    if path not in REPORTED:
+        REPORTED.add(path)
+        print(f"! missing sound {path}, effect skipped - download one (assets/audio/README.md in the kit)")
+    return True
 
 
 def measure(path, start=0.0, dur=None):

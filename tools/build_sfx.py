@@ -136,6 +136,8 @@ def main(argv):
     items = []
     for t, kind, o in moments:
         k = {**KINDS[kind], **{x: o[x] for x in ("src", "dur", "fade_out", "trim_db", "onset") if x in o}}
+        if sfx_level.missing(k["src"]):
+            continue
         start = round(max(0.0, t - k["onset"]), 2)
         ms = round(max(0.0, k["onset"] - t), 2)        # moment too close to 0: skip the front of the file
         dur = round(min(k["dur"], max(0.05, media_len(k["src"]) - ms)), 2)

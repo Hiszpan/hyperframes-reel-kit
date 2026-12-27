@@ -20,6 +20,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 - Kit sounds (silence trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
 - Kit moment sounds (in `assets/audio/`, placed by `tools/build_sfx.py`, `› Audio`): `sfx-woosh-2.wav` (scene cut), `sfx-cinematic-trailer-impact.wav` (main reveal), `sfx-shock-woman.wav` ("wow" after a reveal), `sfx-record-scratch.wav` (contradiction, twist). `sfx-woosh.wav` is the alternative whoosh.
 - Kit extra sounds (placed by `tools/place_extras.py`, `extras.json › sounds`): `sfx-free-woosh.wav` (hook), `sfx-camera-capture.wav`, `sfx-clock-ticking.wav`, `sfx-rewind.wav`, `sfx-sword-cut.wav`, `sfx-laugh.wav` (mischievous), `sfx-choir.wav` (angels), `sfx-yawn.wav`. Propose them in the storyboard where they fit.
+- The kit is shared without sound files (`assets/audio/README.md`). A `!` "missing sound" from a tool: tell the user which file to download; the effect is skipped until then.
 - A new sound added to the kit has the silence at its start and end cut off.
 - Brand = `frame.md` (fixed atoms). Content, hook, titles, stickers, music and SFX = the reel's prompt.
 - Whatever the prompt does not specify: propose it in the storyboard, don't guess in the render.

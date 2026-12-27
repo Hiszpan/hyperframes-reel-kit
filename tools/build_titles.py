@@ -197,7 +197,7 @@ def main(src, dst=None, index=None, dry=False):
             f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 4)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')
         js.append(f'    tl.fromTo("#{tid}-in", {{ scale: 0, opacity: 0 }}, {{ scale: 1, opacity: 1, duration: 0.2, ease: "back.out(2.2)" }}, {st});')
-        if t.get("sfx"):
+        if t.get("sfx") and not sfx_level.missing(t["sfx"]):
             vol = t["sfx_volume"] if "sfx_volume" in t else sfx_level.volume(
                 t["sfx"], 0, min(1.0, media_len(t["sfx"])), t.get("sfx_trim_db", 0))
             sfx.append((f"sfx-{tid}", t["sfx"], st, vol))

@@ -187,6 +187,7 @@ def main(argv):
     sounds = [{**s, "at": timeline_map.resolve(s["at"], tmap)} for s in spec.get("sounds", [])]
     if hook:
         sounds.insert(0, {"id": "hook", "src": HOOK_SFX, "at": 0.0, "dur": 1.1, "fade_out": 0.45, "trim_db": 6})
+    sounds = [s for s in sounds if not sfx_level.missing(s["src"])]
     ends, lines = [], []
     for i, s in enumerate(sorted(sounds, key=lambda s: s["at"])):
         ms = s.get("media_start", 0)
