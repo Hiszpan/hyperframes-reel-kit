@@ -79,6 +79,36 @@ def other_sfx_times(index, tags=("stickers", "titles", "extras")):
     return out
 
 
+def scene_cuts(spec, tmap, moments, busy, hooked):
+    """[(time, previous shot, next shot, None or why it gets no whoosh)] for every cut the "whoosh" mode covers."""
+    mode = spec.get("whoosh", "scene")
+    if mode not in ("scene", "all", "off"):
+        sys.exit(f"whoosh: {mode!r} (scene | all | off)")
+    gap = spec.get("whoosh_gap", GAP)
+    skip = [timeline_map.resolve(x, tmap) for x in spec.get("whoosh_skip", [])]
+    shots = sorted(tmap["shots"], key=lambda s: s["start"])
+    total = max(s["end"] for s in shots)
+    impacts = [t for t, k, _ in moments if k == "impact"]
+    busy = busy + [t for t, k, _ in moments if k != "woosh"]
+    placed = [t for t, k, _ in moments if k == "woosh"]
+    head = HOOK_HEAD if hooked else HEAD
+    out = []
+    for prev, nxt in zip(shots, shots[1:]):
+        t = nxt["start"]
+        if mode == "off" or (mode == "scene" and prev["clip"] == nxt["clip"]):
+            continue
+        why = ("skipped (listed)" if any(abs(t - s) <= 0.05 for s in skip)
+               else "skipped (edge of the reel)" if t < head or t > total - TAIL
+               else "skipped (next to a sticker/title/moment sound)" if any(abs(t - b) < NEAR_OTHER for b in busy)
+               else "skipped (right after the impact)" if any(0 <= t - i < AFTER_IMPACT for i in impacts)
+               else f"skipped (< {gap} s after another whoosh)" if any(abs(t - p) < gap for p in placed)
+               else None)
+        if why is None:
+            placed.append(t)
+        out.append((t, prev, nxt, why))
+    return out
+
+
 def main(argv):
     dry = "--dry-run" in argv
     args = [a for a in argv if not a.startswith("--")]
@@ -95,7 +125,6 @@ def main(argv):
         if m["kind"] not in KINDS:
             sys.exit(f"unknown kind {m['kind']!r} ({' | '.join(KINDS)})")
         moments.append((timeline_map.resolve(m["at"], tmap), m["kind"], m))
-    impacts = [t for t, k, _ in moments if k == "impact"]
     for kind, most in MAX_PER_REEL.items():
         n = sum(k == kind for _, k, _ in moments)
         if n > most:
@@ -105,29 +134,10 @@ def main(argv):
         if any(abs(t - p) < NEAR_OTHER for p in pops):
             print(f"! {kind} at {t:.2f} s lands on a sticker sound - move one by a word")
 
-    mode = spec.get("whoosh", "scene")
-    if mode not in ("scene", "all", "off"):
-        sys.exit(f"whoosh: {mode!r} (scene | all | off)")
-    gap = spec.get("whoosh_gap", GAP)
-    skip = [timeline_map.resolve(x, tmap) for x in spec.get("whoosh_skip", [])]
-    busy = other_sfx_times(index) + [t for t, k, _ in moments if k != "woosh"]
-    placed = [t for t, k, _ in moments if k == "woosh"]
-    shots = sorted(tmap["shots"], key=lambda s: s["start"])
-    auto = []
     hooked = os.path.exists(index) and 'id="sfx-x-hook"' in open(index, encoding="utf8").read()
-    head = HOOK_HEAD if hooked else HEAD
-    for prev, nxt in zip(shots, shots[1:]):
-        t = nxt["start"]
-        if mode == "off" or (mode == "scene" and prev["clip"] == nxt["clip"]):
-            continue
-        why = (f"skipped (listed)" if any(abs(t - s) <= 0.05 for s in skip)
-               else "skipped (edge of the reel)" if t < head or t > total - TAIL
-               else "skipped (next to a sticker/title/moment sound)" if any(abs(t - b) < NEAR_OTHER for b in busy)
-               else "skipped (right after the impact)" if any(0 <= t - i < AFTER_IMPACT for i in impacts)
-               else f"skipped (< {gap} s after another whoosh)" if any(abs(t - p) < gap for p in placed + auto)
-               else None)
-        print(f"  cut {t:6.2f}  {prev['id']} -> {nxt['id']}  ({prev['clip']} -> {nxt['clip']})  "
-              f"{'whoosh' if why is None else why}")
+    auto = []
+    for t, prev, nxt, why in scene_cuts(spec, tmap, moments, other_sfx_times(index), hooked):
+        print(f"  cut {t:6.2f}  {prev['id']} -> {nxt['id']}  ({prev['clip']} -> {nxt['clip']})  {why or 'whoosh'}")
         if why is None:
             auto.append(t)
     moments += [(t, "woosh", {}) for t in auto]

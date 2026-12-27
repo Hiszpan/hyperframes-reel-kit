@@ -30,6 +30,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
   "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
 }
+A segment or b-roll may carry "description" and "note": free text for the preview table (tools/preview.py).
 "from"/"to"/"no_caption" accept reel seconds or anchors (tools/timeline_map.py).
 
 Colour (CLAUDE.md › Colour): every shot gets GRADE (brand auto-enhance). "looks" adds named opt-in
@@ -247,17 +248,12 @@ def put_block(page, tag, body, old_hash, force):
     return page[:m.start(1)] + "\n" + body + "\n      " + page[m.end(1):]
 
 
-def main(argv):
-    force, dry = "--force" in argv, "--dry-run" in argv
-    src = next(a for a in argv if not a.startswith("--"))
-    with open(src, encoding="utf8") as fh:
-        spec = json.load(fh)
+def plan(spec):
+    """The cut without writing anything: (tmap, shots, notes, removed pauses, total). Also used by preview.py.
+
+    shots = [(id, clip, reel start, reel end, source second)] in reel order."""
     cfg = {**PAUSES, **spec.get("pauses", {})}
     clips, notes, removed = spec["clips"], [], []
-    old = {}
-    if os.path.exists(timeline_map.MAP):
-        with open(timeline_map.MAP, encoding="utf8") as fh:
-            old = json.load(fh)
 
     # pieces on the reel timeline
     tmap, t = {"segments": {}, "pieces": []}, 0.0
@@ -311,6 +307,19 @@ def main(argv):
     seamless = {b[2] for a, b in zip(shots, shots[1:]) if a[1] == b[1] and abs(a[4] + a[3] - a[2] - b[4]) < 0.05}
     tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0} - seamless)
     tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b} for sid, clip, a, b, _ms in shots]  # build_sfx.py
+    return tmap, shots, notes, removed, total
+
+
+def main(argv):
+    force, dry = "--force" in argv, "--dry-run" in argv
+    src = next(a for a in argv if not a.startswith("--"))
+    with open(src, encoding="utf8") as fh:
+        spec = json.load(fh)
+    clips, old = spec["clips"], {}
+    if os.path.exists(timeline_map.MAP):
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            old = json.load(fh)
+    tmap, shots, notes, removed, total = plan(spec)
 
     if dry:
         print(f"DRY RUN - nothing written. {len(shots)} shots, {total:.2f} s")

@@ -30,14 +30,15 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
    - Ask before editing: **hook with zoom-out and whoosh, or without?** Default: with (`frame.md › hook-zoom`).
 2. **Storyboard as a table** (time · exact words · what's on screen · title · sticker + preset · SFX) + differences from the prompt. **No render until approved.**
+   - Show it on the **preview page** too: `python -I tools/preview.py` (works from the first `timeline.json`), then `--serve` in the background, http://localhost:8780. Give every segment and b-roll a short `"description"` (and a `"note"` where the user has to decide something). Rebuild the page after every change of a JSON file; the open page reloads itself.
    - SFX column: propose the moment sounds yourself wherever the prompt names none (`› Audio › Moment SFX`): look at the preview frames and the words, list every proposed impact / shock / scratch with its reason, and the scene cuts that get a whoosh (`build_sfx.py sfx.json --dry-run`).
    - Times come from `build_timeline.py timeline.json --dry-run` (real reel times after pause removal, word times, cut pauses), title line breaks from `build_titles.py titles.json --dry-run`. No estimates.
    - Every `!` shot longer than 3 s: propose b-roll or a jump cut. Every `!` title (more than 2 lines, a word wider than 918 px): ask — shorter text, another word, or a smaller `px` for that title.
    - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
-3. Build: write `timeline.json`, `titles.json`, `stickers.json`, `extras.json`, `sfx.json` → `python -I tools/build.py` (runs the tools in order and `check`) → `--analyze` one shot per clip (`› Colour`) → `check` 0 errors → snapshots of changed spots → preview in Studio.
+3. Build: write `timeline.json`, `titles.json`, `stickers.json`, `extras.json`, `sfx.json` → `python -I tools/build.py` (runs the tools in order, refreshes the preview page, runs `check`) → `--analyze` one shot per clip (`› Colour`) → `check` 0 errors → snapshots of changed spots → preview in Studio.
    - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
-5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness.
+5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness. The preview page offers the new file by itself under “Last render”; a render older than the current files is marked there.
 
 ## Tools (from the `reel/` directory)
 
@@ -54,6 +55,7 @@ The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `t
 | Moment SFX (whoosh, impact, shock, scratch)      | `python -I tools/build_sfx.py sfx.json index.html` (storyboard: `--dry-run`)                                                                  |
 | Hook zoom, zooms, stills, extra sounds, music    | `python -I tools/place_extras.py extras.json index.html`                                                                                      |
 | All of the above in order + `check`              | `python -I tools/build.py`                                                                                                                    |
+| Preview page: table, rough cut, raw clips, render | `python -I tools/preview.py`, then `python -I tools/preview.py --serve`                                                                         |
 | Speed ramp (only on request)                     | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8`       |
 
 JSON formats are in the tools' docstrings. Don't write shots, titles, stickers or captions by hand: a change = edit the JSON + re-run. Order matters (`build.py` keeps it): `build_timeline.py` first (everything anchors to it with `"B@11.50"`), `place_extras.py` before `build_sfx.py`. Music, zooms, stills and extra sounds go in `extras.json`, not by hand in `index.html`. Anything still placed by hand goes outside the markers; re-check its time after the cut changes.

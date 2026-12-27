@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Reel preview</title>
+<style>
+body{margin:0;background:#111;color:#eee;font:14px system-ui,sans-serif;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start}
+aside{position:sticky;top:0;height:100vh;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;gap:8px;border-right:1px solid #333;width:calc((100vh - 170px)*9/16 + 20px);min-width:270px;max-width:46vw}
+#box{position:relative;flex:1;min-height:0;background:#000;border-radius:6px;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;display:block}
+#now{position:absolute;left:8px;top:8px;padding:3px 9px;border-radius:4px;background:#000a;font-size:13px;pointer-events:none}
+#jump{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);padding:8px 14px;border-radius:20px;background:#000b;font-size:18px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}#jump.on{opacity:1}
+button{font:inherit;padding:5px 10px;margin:2px;cursor:pointer;background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:4px}
+button.sel{background:#ffd60a;color:#111;border-color:#ffd60a}button:disabled{opacity:.4;cursor:default}
+label{white-space:nowrap;cursor:pointer}input{accent-color:#ffd60a;vertical-align:-2px}
+#msg{color:#ff9f43;min-height:1.3em}
+main{overflow-x:auto}table{width:100%;min-width:1000px;border-collapse:collapse}
+td,th{border:1px solid #333;padding:6px 8px;text-align:left;vertical-align:top}th{position:sticky;top:0;background:#111}
+td{white-space:pre-line;overflow-wrap:break-word}td:nth-child(5){min-width:150px}td:nth-child(2),td:nth-child(3){white-space:pre}
+tbody tr{cursor:pointer}tbody tr:hover{background:#222}tbody tr.on{background:#3a3000}
+td:nth-child(4){position:relative;min-width:170px}
+.acts{display:flex;gap:2px;opacity:0;margin-top:4px}tr:hover .acts,.acts:focus-within{opacity:1}
+.acts button,button.small{font-size:12px;padding:2px 7px;margin:1px;white-space:nowrap}
+.dim{color:#999}
+@media (max-width:800px){body{display:block}aside{width:auto;max-width:none;height:62vh;z-index:2;background:#111;border:0;border-bottom:1px solid #333}th{position:static}}
+</style></head><body>
+<aside>
+<div><button id="mRough">Rough cut</button><button id="mRaw">Raw clip</button><button id="mRender">Last render</button></div>
+<div id="box"><video id="v" controls playsinline preload="auto"></video><div id="now"></div><div id="jump"></div></div>
+<div><label title="When a row ends, play the next one"><input id="on" type="checkbox"> Keep playing</label> <span id="speeds"></span></div>
+<div id="msg"></div>
+</aside>
+<main><table><thead><tr><th>#</th><th>In reel</th><th>Clip (seconds)</th><th>Picture</th><th>Words</th><th>Title</th><th>Sticker</th><th>SFX</th><th>Notes</th></tr></thead><tbody></tbody></table></main>
+<script>
+const D = __DATA__, rows = D.rows, $ = id => document.getElementById(id), V = $('v'), body = document.querySelector('tbody');
+let mode = 'rough', cur = 0, stop = null, render = null, rate = 1, dragging = 0;
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
+const sec = t => t.toFixed(1);
+V.volume = +(store('volume') ?? 1); V.muted = store('muted') === '1';
+V.onvolumechange = () => { store('volume', V.volume); store('muted', V.muted ? '1' : '0'); };
+
+function mark(i) {
+  if (i === cur && body.rows[i].classList.contains('on')) return;
+  cur = i;
+  [...body.rows].forEach((tr, k) => tr.classList.toggle('on', k === i));
+  const b = body.rows[i].getBoundingClientRect();
+  if (b.top < 40 || b.bottom > innerHeight) scrollBy({top: b.top - innerHeight / 3, behavior: 'smooth'});
+}
+function label(text) { $('now').textContent = text; }
+function source(src, t, play) {
+  const go = () => { V.playbackRate = rate; V.currentTime = t; if (play) V.play().catch(() => {}); };
+  if (V.getAttribute('src') !== src) { V.src = src; V.onloadedmetadata = go; V.load(); } else if (V.readyState) go(); else V.onloadedmetadata = go;
+}
+const file = () => mode === 'render' ? '/renders/' + encodeURIComponent(render.file) + '?v=' + render.mtime : '/rough_cut.mp4?v=' + D.built;
+function playRow(i, on, play = true) {
+  const r = rows[i];
+  mark(i);
+  if (mode === 'raw') { stop = null; label('clip ' + r.clip + ' from ' + r.in + ' s'); source('/clip/' + encodeURIComponent(r.clip), r.in, play); return; }
+  stop = on ? null : r.b; label('#' + r.n + ' · ' + r.clip); source(file(), r.a + .01, play);
+}
+function playRaw(clip, a, b, text) { V.pause(); setMode('raw'); stop = b; label(text); source('/clip/' + encodeURIComponent(clip), a, true); }
+function setMode(m) {
+  mode = m;
+  [['mRough', 'rough'], ['mRaw', 'raw'], ['mRender', 'render']].forEach(([id, k]) => $(id).classList.toggle('sel', k === m));
+  message();
+}
+function change(m) { const playing = !V.paused; V.pause(); setMode(m); playRow(cur, $('on').checked, playing); }
+$('mRough').onclick = () => change('rough'); $('mRaw').onclick = () => change('raw'); $('mRender').onclick = () => change('render');
+$('on').onchange = () => { stop = $('on').checked || mode === 'raw' ? null : rows[cur].b; };
+
+function tick() {
+  requestAnimationFrame(tick);
+  if (V.seeking || !V.readyState) return;
+  if (stop !== null && !V.paused && V.currentTime >= stop - .02) { V.pause(); return; }
+  if (mode === 'raw') return;
+  const i = rows.findIndex(r => V.currentTime < r.b);
+  if (i >= 0 && i !== cur && (!V.paused && stop === null || dragging)) { mark(i); label('#' + rows[i].n + ' · ' + rows[i].clip); }
+}
+// moving the browser's own timeline means "play from here", so the end of the row no longer stops it
+V.onseeking = () => { if (stop !== null && mode !== 'raw' && (V.currentTime < rows[cur].a - .1 || V.currentTime > rows[cur].b)) stop = null; dragging = 1; };
+V.onseeked = () => { setTimeout(() => { dragging = 0; }, 50); };
+V.onplay = () => { if (stop !== null && V.currentTime >= stop - .05) stop = null; };
+V.onerror = () => { $('msg').textContent = 'This browser cannot play ' + decodeURIComponent(V.getAttribute('src') || ''); };
+
+rows.forEach((r, i) => {
+  const tr = body.insertRow();
+  [r.n, sec(r.a) + '\n' + sec(r.b), r.clip + (r.broll ? ' (b-roll)' : '') + '\n' + r.in + ' – ' + r.out, r.picture, r.words, r.title, r.sticker, r.sfx, r.note]
+    .forEach(t => { tr.insertCell().textContent = t; });
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const add = (parent, text, title, run) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.className = 'small'; b.onclick = e => { e.stopPropagation(); run(); b.blur(); }; parent.append(b); };
+  const cut = () => { if (mode === 'raw') setMode('rough'); };
+  add(acts, '▶ Only this', '', () => { cut(); $('on').checked = false; playRow(i, false); });
+  add(acts, '▶▶ From here', '', () => { cut(); $('on').checked = true; playRow(i, true); });
+  add(acts, 'Raw', 'The original clip from this second', () => { setMode('raw'); playRow(i); });
+  tr.cells[3].append(acts);
+  r.pauses.forEach(([clip, a, b]) => {
+    if (tr.cells[8].textContent) tr.cells[8].append('\n');
+    add(tr.cells[8], '✂ pause ' + (b - a).toFixed(2) + ' s', 'Plays the original with the pause that was cut out', () => { mark(i); playRaw(clip, Math.max(0, a - 1.2), b + 1.2, 'original with the pause ' + a.toFixed(2) + '–' + b.toFixed(2) + ' s'); });
+  });
+  tr.onclick = () => { if (!getSelection().toString()) playRow(i, $('on').checked); };
+});
+[.5, 1, 1.5, 2].forEach(x => {
+  const b = document.createElement('button'); b.className = 'small' + (x === 1 ? ' sel' : ''); b.textContent = x + '×';
+  b.onclick = () => { rate = V.playbackRate = x; document.querySelectorAll('#speeds button').forEach(c => c.classList.toggle('sel', c === b)); b.blur(); };
+  $('speeds').append(b);
+});
+
+// Arrow keys: 1 s, quick repeats in one direction jump further. Space: play / pause.
+const STEPS = [1, 1, 2, 2, 5, 5, 10]; let run = {dir: 0, n: 0, last: 0, from: 0};
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); V.paused ? V.play() : V.pause(); }
+  if (e.code !== 'ArrowRight' && e.code !== 'ArrowLeft') return;
+  e.preventDefault(); e.stopPropagation();
+  const dir = e.code === 'ArrowRight' ? 1 : -1, t = performance.now();
+  if (dir !== run.dir || t - run.last > 700) run = {dir, n: 0, last: t, from: V.currentTime};
+  run.last = t; V.currentTime = Math.min(Math.max(V.currentTime + dir * STEPS[Math.min(run.n++, STEPS.length - 1)], 0), (V.duration || 0) - .05);
+  $('jump').textContent = (dir > 0 ? '+' : '−') + Math.abs(V.currentTime - run.from).toFixed(0) + ' s'; $('jump').classList.add('on');
+  clearTimeout(run.timer); run.timer = setTimeout(() => $('jump').classList.remove('on'), 500);
+}, true);
+
+function message() {
+  $('mRender').disabled = !render;
+  $('mRender').title = render ? render.file : 'No finished file in renders/ yet';
+  $('msg').textContent = mode === 'render' && render && render.old ? 'This render is older than the current files, times may differ.' : '';
+}
+async function poll() {
+  try {
+    const s = await (await fetch('/state')).json();
+    if (s.built !== D.built && V.paused) { sessionStorage.setItem('row', cur); location.reload(); return; }
+    if (JSON.stringify(s.render) !== JSON.stringify(render)) {
+      const fresh = render && s.render && s.render.mtime !== render.mtime; render = s.render; message();
+      if (fresh) { $('msg').textContent = 'New render: ' + render.file; if (mode === 'render' && V.paused) playRow(cur, false, false); }
+    }
+  } catch (e) {}
+  setTimeout(poll, 3000);
+}
+setMode('rough'); let first = 0; try { first = +sessionStorage.getItem('row') || 0; } catch (e) {}
+if (rows.length) playRow(Math.min(first, rows.length - 1), false, false);
+poll(); tick();
+</script></body></html>

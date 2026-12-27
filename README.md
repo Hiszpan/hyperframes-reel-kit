@@ -19,12 +19,15 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/make_rating_card.py` | Claude | Rating card sticker (score, stars, review count) |
 | `tools/build_sfx.py` | Claude | Moment SFX: automatic whoosh on scene cuts, trailer impact (hook), shock (reveal), record scratch (twist) |
 | `tools/place_extras.py` | Claude | Hook zoom + whoosh, punch zooms, zoom-outs, stills, extra sounds, music (measured volume, ducked under speech) |
-| `tools/build.py` | Claude | Rebuilds the whole reel in the right order and runs `check` |
+| `tools/build.py` | Claude | Rebuilds the whole reel in the right order, refreshes the preview and runs `check` |
+| `tools/preview.py`, `preview.html` | You and Claude | Preview page before any render: the storyboard table next to a player with the rough cut, the raw clips and the newest render |
 | `tools/sfx_level.py` | (library) | Same loudness for every pop-in sound effect |
 | `assets/audio/` | Claude | Your sound effects; names, required and optional ones in [assets/audio/README.md](assets/audio/README.md) |
 | `assets/fonts/` | Claude | Montserrat Black + Bold |
 
 **Sounds are not included.** After you download the kit, put your own into `assets/audio/` (for example from [Pixabay](https://pixabay.com/sound-effects/)): 4 are required, 13 optional, listed in [assets/audio/README.md](assets/audio/README.md).
+
+**Preview page:** `python -I tools/preview.py`, then `python -I tools/preview.py --serve` in `reel/` and open http://localhost:8780. Rough cut = raw clips joined in seconds (no captions, titles, stickers, music or colour). Raw clip = the original file. Last render = the newest file in `renders/`, found by itself. One reel at a time.
 
 New reel: `Reels/<reel>/references/{video,audio,pictures}` → Claude Code session in `<reel>` → paste the prompt.
 Requirements: Python 3 + Pillow + numpy, ffmpeg, Node.

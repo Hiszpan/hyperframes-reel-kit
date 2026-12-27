@@ -1,4 +1,4 @@
-"""Rebuild the whole reel in the right order, then run `hyperframes check`.
+"""Rebuild the whole reel in the right order, refresh the preview page, then run `hyperframes check`.
 
 A step runs when its JSON exists: timeline.json (required), titles.json, stickers.json, captions
 (words.json), extras.json, sfx.json. Stops at the first step that fails. Lines starting with "!" are
@@ -42,6 +42,8 @@ def main(argv):
             run([sys.executable, "-I", os.path.join(tools, script), *args, *extra], warnings)
     with open("package.json", encoding="utf8") as fh:
         version = re.search(r"hyperframes@([\d.]+)", fh.read())
+    print("== preview.py")
+    run([sys.executable, "-I", os.path.join(tools, "preview.py")], warnings)
     print("== check")
     run([shutil.which("npx"), "--yes", "hyperframes" + (f"@{version.group(1)}" if version else ""), "check"], warnings)
     if warnings:
