@@ -91,7 +91,10 @@ components:
       fly-across: "only when the prompt asks — crosses the frame x −200→1180 with 1.5 turns (rot −30°→510°) over the whole clip, power1.inOut, on an arc (y 60 → −120 → 40, sine)"
   punch-zoom:
     values: "scale 1→1.15–1.16, 0.25–0.3s, power3.out, origin on the face (≈50% 38–45%), on the .shot wrapper"
-    rule: "max 2 per reel, only where the prompt places emphasis"
+    rule: "max 2 per reel, only where the prompt places emphasis; face zooms do not count"
+  face-zoom:
+    values: "1.12x closer for the whole shot (1.05x at least, if the head needs the room), not animated: size and position of the <video> inside the .shot"
+    rule: "automatic (tools/build_timeline.py) on every second of consecutive shots cut from one clip, when it has a face; the whole head stays in the picture and out of the caption band; never in the hook or on a shot with another zoom; off in a shot whose face would not fit, unless the user asks"
   hook-zoom:
     values: "scale 1.6→1, 1.1s, expo.out, from 0s, origin ≈50% 35%, on the .shot wrapper(s) of the first 1.1s; with sfx-free-woosh.wav (+6 dB) and the big title from 0s; 0.7s without speech before the first word"
     rule: "default; asked before editing, off only when the user says so (tools/place_extras.py)"
@@ -119,6 +122,7 @@ cut-out stickers with a white border that pop in (alone) or fly in (in pairs) on
 - Keep every standard title identical in style and size; only the text changes.
 - Anchor titles and stickers to events (a cut, a word, an animation), not to fixed seconds.
 - Keep captions centred; too wide → fewer words.
+- Let jump cuts inside one clip alternate wide and closer (face zoom).
 - Use only the sticker motion presets (pop, fly-in, fly-across); give every sticker a sound.
 
 ## Don't

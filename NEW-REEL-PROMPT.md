@@ -25,6 +25,7 @@ MUSIC AND SFX
 EFFECTS (opt.)
 - zoom-out on: <shot/word>
 - punch zoom on (max 2): <word>
+- face zoom on jump cuts: <auto (default) | off | also on in: <file> even if the face doesn't fit whole>
 - photo on screen: <file from pictures/> at <words> [· zoom]
 
 COLOUR (opt.)

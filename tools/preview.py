@@ -1,7 +1,7 @@
 """Preview page of a reel: the storyboard table next to a player. No HyperFrames render needed.
 
   Rough cut    the shots and the voice of timeline.json, joined from the raw clips at 540x960 in seconds: right pace,
-               b-roll and removed pauses, but no captions, titles, stickers, music or colour
+               b-roll, face zooms and removed pauses, but no captions, titles, stickers, music or colour
   Raw clip     the original file at the second the row uses, with its own sound, playing on past the cut
   Last render  the newest finished file in renders/, found by itself; the page notices a new one
 
@@ -48,14 +48,15 @@ def read(name, default):
 
 def picture(job):
     """One shot as a small silent file; cached, so only changed shots are made again."""
-    src, start, frames = job
+    src, start, frames, crop = job
     stamp = f"{os.path.abspath(src)}{os.path.getmtime(src)}" if src else "black"
-    dst = f"{CACHE}/{hashlib.sha1(f'{stamp}|{start}|{frames}|{SIZE}'.encode()).hexdigest()[:16]}.mp4"
+    dst = f"{CACHE}/{hashlib.sha1(f'{stamp}|{start}|{frames}|{SIZE}|{crop}'.encode()).hexdigest()[:16]}.mp4"
     if not os.path.exists(dst):
         w, h = SIZE
-        # same geometry as the proxies of build_timeline.py
+        # same geometry as the proxies of build_timeline.py; the crop is a face zoom
+        cut = "crop=iw*{2}:ih*{2}:iw*{0}:ih*{1},".format(*crop) if crop else ""
         inp = ["-ss", str(start), "-i", src, "-map", "0:v:0", "-vf",
-               f"fps={FPS},scale={w}:{h},format=yuv420p,tpad=stop=-1:stop_mode=clone"] if src else \
+               f"fps={FPS},{cut}scale={w}:{h},format=yuv420p,tpad=stop=-1:stop_mode=clone"] if src else \
               ["-f", "lavfi", "-i", f"color=black:s={w}x{h}:r={FPS},format=yuv420p"]
         build_timeline.ffmpeg(*inp, "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", "veryfast",
                               "-crf", "23", "-g", "15", "-video_track_timescale", "15360", dst + ".part.mp4")
@@ -66,15 +67,16 @@ def picture(job):
 def rough_cut(spec, tmap, shots, total):
     os.makedirs(CACHE, exist_ok=True)
     clips, jobs, t = spec["clips"], [], 0
-    for _sid, clip, a, b, ms in shots:
+    crops = {s["id"]: s["crop"] for s in tmap["shots"]}
+    for sid, clip, a, b, ms in shots:
         a, b = round(a * FPS), round(b * FPS)
         if a > t:                                        # a hole without picture
-            jobs.append((None, 0, a - t))
+            jobs.append((None, 0, a - t, None))
         if b > max(a, t):
-            jobs.append((clips[clip], round(ms + max(0, t - a) / FPS, 4), b - max(a, t)))
+            jobs.append((clips[clip], round(ms + max(0, t - a) / FPS, 4), b - max(a, t), crops[sid]))
             t = b
     if round(total * FPS) > t:
-        jobs.append((None, 0, round(total * FPS) - t))
+        jobs.append((None, 0, round(total * FPS) - t, None))
     with ThreadPoolExecutor(3) as ex:
         files = list(ex.map(picture, jobs))
     inputs, chain = [], []
@@ -142,7 +144,7 @@ def table(spec, tmap, shots, groups, notes):
     words = [w for g in groups for w in g]
     gaps = [(p["end"], q["clip"], round(p["in"] + p["end"] - p["start"], 2), q["in"])
             for p, q in zip(tmap["pieces"], tmap["pieces"][1:]) if p["seg"] == q["seg"] and p["clip"]]
-    rows = []
+    crops, rows = {s["id"]: s["crop"] for s in tmap["shots"]}, []
     for n, (sid, clip, a, b, ms) in enumerate(shots, 1):
         here = lambda t: a - .001 <= t < b - .001
         seg = next(p["seg"] for p in tmap["pieces"] if p["start"] - .001 <= a < p["end"])
@@ -155,6 +157,9 @@ def table(spec, tmap, shots, groups, notes):
             "sticker": "\n".join(os.path.splitext(os.path.basename(s["src"]))[0] for s in stickers if here(at(s["start"]))),
             "sfx": "\n".join(f"{short(k)} @{t:.2f}" for t, k in sorted(sounds) if here(t)),
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
+                              + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
+                              + ["stays wide: " + x.split(": ", 1)[1].split(" when")[0] for x in notes
+                                 if x.startswith(f"ASK about clip {clip}, ") and sid in re.split(r", |shots |:", x)]
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
             # pauses removed at the end of this row: [clip, from, to] in source seconds
             "pauses": [[c, p0, p1] for t, c, p0, p1 in gaps if a < t - .001 <= b]})

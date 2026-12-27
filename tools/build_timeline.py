@@ -27,6 +27,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "pauses":      {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8},   # all optional
   "fix":         {"wrong": "right"},                          # transcript spelling, whole words
   "no_caption":  [["S.start", "S.end"]],
+  "face_zoom":   true,                                        # default; false = off, or {"force": [clips], "skip": [shots]}
   "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
   "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
 }
@@ -37,6 +38,12 @@ Colour (CLAUDE.md › Colour): every shot gets GRADE (brand auto-enhance). "look
 looks from LOOKS, alone or combined: "vivid" (punchy, CapCut-style auto adjust 100 %), "skin-protect"
 (calms over-saturated skin). "grade" is a raw override in HyperFrames data-color-grading format applied
 last: "adjust" merged key by key, "secondaries" appended, other keys replace.
+
+Face zoom (frame.md › face-zoom): where the same clip runs on after a cut, every second shot with a face is framed
+1.12x closer, so the jump reads as a change of framing. It is set in the size and position of the <video>, not animated.
+Never in the hook (first 1.1 s) or on a shot with a punch zoom or zoom-out of extras.json. A shot whose face would not
+stay whole gets no zoom and its clip a "! ASK" line; when the user wants it anyway: "face_zoom": {"force": ["<clip>"]}.
+"skip" lists shot ids that stay wide. Needs Windows (faces.py).
 
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
@@ -61,6 +68,7 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import faces  # noqa: E402
 import timeline_map  # noqa: E402
 
 FPS = 30
@@ -112,6 +120,7 @@ PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
 PROXY_SCALE = "scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int:sws_dither=ed"
 PROXY_X264 = ["-c:v", "libx264", "-preset", "slow", "-crf", "10", "-tune", "film", "-x264-params", "aq-mode=3",
               "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+HOOK_ZOOM = 1.1                           # frame.md › hook-zoom: no face zoom under it
 LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
@@ -227,6 +236,19 @@ def captions(spec, tmap):
     return groups
 
 
+def place(crop):
+    """CSS place of a shot's <video>; a crop makes it larger than the frame."""
+    if not crop:
+        return "left: 0; top: 0; width: 1080px; height: 1920px"
+    x, y, size = crop
+    return (f"left: {-x * 1080 / size:.1f}px; top: {-y * 1920 / size:.1f}px; "
+            f"width: {1080 / size:.1f}px; height: {1920 / size:.1f}px")
+
+
+def closer_text(crop):
+    return f"  face zoom {1 / crop[2]:.2f}x" if crop else ""
+
+
 def digest(block):
     """Hash of a generated block, ignoring ids Studio adds and whitespace."""
     clean = re.sub(r'\sdata-hf-id="[^"]*"', "", block)
@@ -246,6 +268,48 @@ def put_block(page, tag, body, old_hash, force):
         raise SystemExit(f"the {tag} block in index.html was edited after the last build (Studio?). "
                          f"Move those edits into timeline.json, or run again with --force to overwrite them.")
     return page[:m.start(1)] + "\n" + body + "\n      " + page[m.end(1):]
+
+
+def face_zooms(spec, shots, tmap, seamless, notes):
+    """{shot id: crop} - alternates wide / closer over consecutive shots of one clip."""
+    opt = spec.get("face_zoom", True)
+    if opt is False:
+        return {}
+    if not faces.available():
+        notes.append("no face zooms: face detection needs Windows")
+        return {}
+    opt = opt if isinstance(opt, dict) else {}
+    extras = {}
+    if os.path.exists("extras.json"):
+        with open("extras.json", encoding="utf8") as fh:
+            extras = json.load(fh)
+    moving = [timeline_map.resolve(p["at"] if isinstance(p, dict) else p, tmap)
+              for p in extras.get("punch", []) + extras.get("zoom_out", [])]
+    crops, asked, closer = {}, {}, False
+    for prev, (sid, clip, a, b, ms) in zip([None] + shots, shots):
+        if prev is None or prev[1] != clip or a - prev[3] > 0.04:
+            closer = False
+        elif a in seamless:                      # the same framing runs on
+            if prev[0] in crops:
+                crops[sid] = crops[prev[0]]
+            continue
+        else:
+            closer = not closer
+        if not closer:
+            continue
+        crop, problem = None, None
+        if a >= HOOK_ZOOM and sid not in opt.get("skip", []) and not any(a - 0.001 <= t < b for t in moving):
+            crop, problem = faces.closer(spec["clips"][clip], ms, ms + b - a, clip in opt.get("force", []))
+        if crop:
+            crops[sid] = crop
+        else:
+            closer = False
+        if problem:
+            asked.setdefault((clip, problem), []).append(sid)
+    for (clip, problem), sids in asked.items():
+        notes.append(f"ASK about clip {clip}, shots {', '.join(sids)}: {problem} when zoomed in, so they stay wide - "
+                     f'keep it so, or zoom anyway with "face_zoom": {{"force": ["{clip}"]}}?')
+    return crops
 
 
 def plan(spec):
@@ -306,7 +370,9 @@ def plan(spec):
     # a join where the same footage simply runs on (hook lead -> first words) is not a visible cut
     seamless = {b[2] for a, b in zip(shots, shots[1:]) if a[1] == b[1] and abs(a[4] + a[3] - a[2] - b[4]) < 0.05}
     tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0} - seamless)
-    tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b} for sid, clip, a, b, _ms in shots]  # build_sfx.py
+    crops = face_zooms(spec, shots, tmap, seamless, notes)
+    tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b, "in": ms, "crop": crops.get(sid)}
+                     for sid, clip, a, b, ms in shots]                    # build_sfx.py, build_stickers.py, preview.py
     return tmap, shots, notes, removed, total
 
 
@@ -321,12 +387,14 @@ def main(argv):
             old = json.load(fh)
     tmap, shots, notes, removed, total = plan(spec)
 
+    crops = {s["id"]: s["crop"] for s in tmap["shots"]}
+
     if dry:
         print(f"DRY RUN - nothing written. {len(shots)} shots, {total:.2f} s")
         for sid, v in tmap["segments"].items():
             print(f"  segment {sid}: {v['start']:.2f}-{v['end']:.2f}")
         for sid, clip, a, b, ms in shots:
-            print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s")
+            print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid]))
         for r in removed or ["no pauses cut"]:
             print("  pause", r)
         for g in captions(spec, tmap):
@@ -353,7 +421,7 @@ def main(argv):
         f'<video id="v-{sid}" class="clip" src="assets/video/{clip}.mp4" data-start="{a}" '
         f'data-duration="{round(b - a, 4)}" data-media-start="{ms}" data-track-index="0" muted playsinline '
         f'data-color-grading="{grade}" '
-        f'style="position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover">'
+        f'style="position: absolute; {place(crops[sid])}; object-fit: cover">'
         f'</video></div>' for sid, clip, a, b, ms in shots)
     voice = (f'      <audio id="voice" class="clip" src="assets/audio/voice.wav" data-start="0" '
              f'data-duration="{total}" data-track-index="2" data-volume="1"></audio>')
@@ -407,6 +475,9 @@ def main(argv):
         print(f"  {sid}: {v['start']:.2f}-{v['end']:.2f}")
     for r in removed or ["no pauses cut"]:
         print("  pause", r)
+    for sid, crop in crops.items():
+        if crop:
+            print(f"  shot {sid}{closer_text(crop)}")
     for note in notes:
         print("!", note)
 

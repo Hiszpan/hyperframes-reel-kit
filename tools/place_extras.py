@@ -166,7 +166,7 @@ def main(argv):
         zoom("#" + shot_at(shots, t)[0], 1, o.get("scale", PUNCH_SCALE), o.get("origin", "50% 42%"),
              PUNCH_DUR, "power3.out", t)
     if len(spec.get("punch", [])) > 2:
-        print("! more than 2 punch zooms - the rule is max 2 per reel")
+        print("! more than 2 punch zooms - the rule is max 2 per reel (automatic face zooms do not count)")
     for z in spec.get("zoom_out", []):
         sid, a, _g = shot_at(shots, timeline_map.resolve(z, tmap))
         zoom("#" + sid, ZOOM_SCALE, 1, "50% 35%", ZOOM_DUR, "expo.out", a)

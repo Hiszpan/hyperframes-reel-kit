@@ -75,7 +75,7 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 - 1080×1920 @ 30 fps. Footage proxies → `assets/video/` (`build_timeline.py`): first video stream only, `scale=1080:1920` Lanczos with error-diffusion dither, libx264 crf 10, `-preset slow -tune film`, `aq-mode=3`, GOP 15. A strong grade shows crf-17 macroblocks on flat areas (sky, canvas, walls).
 - **Render with `--video-frame-format png`.** By default the renderer extracts video frames as JPG; the grade then amplifies the JPG blocks into visible artefacts, whatever the export quality. A render without it (e.g. an export from Studio that has no such setting) is not a delivery render.
 - No speed-ups unless the prompt asks for one. A speed-up is an eased ramp with motion blur pre-rendered by `tools/make_ramp.py` from the original (never `data-playback-rate`), with a whoosh on its fastest moment (the tool prints the time). Slow-mo only when the prompt asks for it: from a higher-fps original, pre-rendered with interpolation (`setpts`, `minterpolate`), not `data-playback-rate` on a 30 fps proxy.
-- Zoom/shake on the `.shot` wrapper, not on `<video class="clip">`.
+- Zoom/shake on the `.shot` wrapper, not on `<video class="clip">` (a face zoom is not an animation: it is the size and position of the `<video>`).
 - Freeze-frame grabs → `assets/pictures/`: `select='gte(t\,X)'` (not `-ss` + the `fps` filter).
 - Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. A freeze frame's `<img>` gets the `data-color-grading` copied verbatim from the `<video>` of the shot it freezes (base + looks + override, `› Colour`). The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
 - Whisper timings are ±0.1–0.3 s: confirm cut boundaries against the loudness envelope.
@@ -85,9 +85,12 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 
 - A cut every 1.5–3 s, no lead-ins. One exception, the default hook: `timeline.json` starts with `{"id": "L0", "silence": 0.7}` and a b-roll window over it (footage just before the first word); its short-shot `!` is expected. A hook without zoom-out and whoosh has no `L0` and `"hook": false` in `extras.json`. Cut out “um”s, long breaths, pauses, repeated content.
 - Pauses are removed by `build_timeline.py` but leave a short breath: about 0.1 s before a word and 0.2 s after it, so words are never clipped. No shot under 0.8 s just to remove a pause. Protect a punchline hold with `keep`. Read the tool's `!` notes and fix or report them.
+- **Face zoom** (`frame.md › face-zoom`): where a clip runs on after a cut, `build_timeline.py` frames every second shot with a face 1.12x closer, which hides the jump. Nothing to write; the storyboard and the preview page show which shots.
+  - `! ASK about clip …`: the face would not stay whole (or would slide under the captions), so the listed shots of that clip **stay wide**. Show the user the shot and ask in those words; turn them on only when they say so (`"face_zoom": {"force": ["<clip>"]}`).
+  - One shot should stay wide: `"skip": ["<shot>"]`. The user wants none: `"face_zoom": false`.
 - Enumerations ("A, B and C") are cut tight, no pauses between the items: split them into separate segments if the tool keeps a pause.
 - A `!` "'out' cuts through sound" blocks the render until that segment end is checked and fixed.
-- Clean cuts only. Max 2 punch zooms (where the prompt indicates). A dynamic zoom-out (`frame.md › zoom-out`) only where the prompt asks for one, on any shot. Freeze frame only on request.
+- Clean cuts only. Max 2 punch zooms (where the prompt indicates; automatic face zooms do not count). A dynamic zoom-out (`frame.md › zoom-out`) only where the prompt asks for one, on any shot. Freeze frame only on request.
 - Ending with no end card or fade-out: footage keeps playing under the last caption until the final frame.
 
 ## Titles

@@ -7,7 +7,8 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `CLAUDE.md` | Claude Code, automatically at session start | Working rules: setup, workflow, tools, technical, editing, audio, colour, captions |
 | `frame.md` | HyperFrames, automatically from the project directory | Brand: colours, typography, zones, layers and hosts, components, sticker presets |
 | `NEW-REEL-PROMPT.md` | You | Prompt template: reel content only (hook, script, stickers, cuts, music) |
-| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies, shots, pause removal, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
+| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies, shots, pause removal, face zooms on jump cuts, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
+| `tools/faces.py`, `faces.ps1` | (library) | Where the faces are (detector built into Windows), and a closer framing that keeps them whole |
 | `tools/timeline_map.py` | (library) | Time anchors (`"B@11.50"`) for titles and stickers |
 | `tools/build_captions.py` | Claude | Captions in the brand style |
 | `tools/build_titles.py` | Claude | Titles: fixed sizes, emoji, pop, `standard` 3 s / `big` 1–1.5 s on screen, lone-short-word check |
@@ -30,4 +31,4 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 **Preview page:** `python -I tools/preview.py`, then `python -I tools/preview.py --serve` in `reel/` and open http://localhost:8780. Rough cut = raw clips joined in seconds (no captions, titles, stickers, music or colour). Raw clip = the original file. Last render = the newest file in `renders/`, found by itself. One reel at a time.
 
 New reel: `Reels/<reel>/references/{video,audio,pictures}` → Claude Code session in `<reel>` → paste the prompt.
-Requirements: Python 3 + Pillow + numpy, ffmpeg, Node.
+Requirements: Python 3 + Pillow + numpy, ffmpeg, Node. Face zooms also need Windows; elsewhere they are skipped with a note.
