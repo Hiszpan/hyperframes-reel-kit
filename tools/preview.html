@@ -95,7 +95,7 @@ rows.forEach((r, i) => {
   r.left.forEach(([clip, a, b, kind]) => {                // still in the reel: the user listens and decides
     const spot = a.toFixed(2) + '–' + b.toFixed(2);
     if (tr.cells[8].textContent) tr.cells[8].append('\n');
-    add(tr.cells[8], (kind === 'yyy' ? 'yyy? ' : 'pause ') + spot, 'Plays exactly this spot, nothing else', () => { mark(i); playRaw(clip, a, b, spot + ' s'); });
+    add(tr.cells[8], (kind === 'yyy' ? 'sound? ' : 'pause ') + spot, 'Plays exactly this spot, nothing else', () => { mark(i); playRaw(clip, a, b, spot + ' s'); });
     add(tr.cells[8], '✂', 'How it sounds when cut: 2 s before and 2 s after', () => { mark(i); playRaw(clip, Math.max(0, a - 2), b + 2, 'cut ' + spot + ' s'); hop = [a, b]; });
   });
   tr.onclick = () => { if (!getSelection().toString()) playRow(i, $('on').checked); };

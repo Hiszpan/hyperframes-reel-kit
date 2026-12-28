@@ -67,7 +67,7 @@ speaks between the old and the new place. The voice, its cuts and every edge und
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
 shot shorter than "min_shot". In noisy recordings pauses may not be detected: check the report.
-What stays between the words is listed as well: "yyy?" = a sound without a word (an umm, a laugh or noise), "pause left" =
+What stays between the words is listed as well: "sound?" = a sound without a word (an umm, a laugh or noise), "pause left" =
 a silence kept by "keep" or because a shot would get too short. Nothing of it is cut until "cut" says so.
 Every cut pause and every shot longer than 3 s (propose b-roll or a jump cut) is reported.
 
@@ -146,7 +146,7 @@ PROXY_X264 = ["-c:v", "libx264", "-preset", "slow", "-crf", "10", "-tune", "film
               "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 HOOK_ZOOM = 1.1                           # frame.md › hook-zoom: no face zoom under it
 BEAT_MAX, MIN_BEAT_SHOT = 0.25, 1.2          # CLAUDE.md › Editing: cuts on the beat
-LEFT = {"yyy": "yyy?", "pause": "pause left"}
+LEFT = {"yyy": "sound?", "pause": "pause left"}
 LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
