@@ -29,6 +29,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "fix":         {"wrong": "right"},                          # transcript spelling, whole words
   "no_caption":  [["S.start", "S.end"]],
   "face_zoom":   true,                                        # default; false = off, or {"force": [clips], "skip": [shots]}
+  "frame":       {"0928": 0.36},                              # optional: middle of the 9:16 part of a wide clip (0-1)
   "beat":        true,                                        # default; false = off (also on one b-roll)
   "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
   "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
@@ -46,6 +47,10 @@ Face zoom (frame.md › face-zoom): where the same clip runs on after a cut, eve
 Never in the hook (first 1.1 s) or on a shot with a punch zoom or zoom-out of extras.json. A shot whose face would not
 stay whole gets no zoom and its clip a "! ASK" line; when the user wants it anyway: "face_zoom": {"force": ["<clip>"]}.
 "skip" lists shot ids that stay wide. Needs Windows (faces.py).
+
+Wide clips: a 16:9 clip is never stretched. Its 9:16 part is shown, around the face seen in the shots that use it, or
+the middle without a face. "frame" sets the place by hand (0 = left edge, 1 = right). One place per clip: a shot where the
+face leaves it is reported.
 
 Beat: a b-roll edge moves by up to 0.25 s onto the nearest beat of the music in extras.json, but only where nobody
 speaks between the old and the new place. The voice, its cuts and every edge under speech stay where they are.
@@ -395,7 +400,7 @@ def clip_len(path, seen={}):
     return seen[path]
 
 
-def face_zooms(spec, shots, tmap, seamless, notes):
+def face_zooms(spec, shots, tmap, seamless, notes, windows):
     """{shot id: crop} - alternates wide / closer over consecutive shots of one clip."""
     opt = spec.get("face_zoom", True)
     if opt is False:
@@ -421,7 +426,8 @@ def face_zooms(spec, shots, tmap, seamless, notes):
             continue
         crop, problem = None, None
         if a >= HOOK_ZOOM and sid not in opt.get("skip", []) and not any(a - 0.001 <= t < b for t in moving):
-            crop, problem = faces.closer(spec["clips"][clip], ms, ms + b - a, clip in opt.get("force", []))
+            crop, problem = faces.closer(spec["clips"][clip], ms, ms + b - a, clip in opt.get("force", []),
+                                           windows[clip])
         if crop:
             crops[sid] = crop
         else:
@@ -465,10 +471,10 @@ def plan(spec):
             k = per_seg.get(p["seg"], 0)
             per_seg[p["seg"]] = k + 1
             shots.append((f"{p['seg'].lower()}{k}", p["clip"], p["start"], p["end"], p["in"]))
-    windows = [[*(frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to")), br] for br in spec.get("broll", [])]
+    broll = [[*(frame(timeline_map.resolve(br[k], tmap)) for k in ("from", "to")), br] for br in spec.get("broll", [])]
     tmap["beat"] = []
-    on_beat(spec, tmap, windows, total, tmap["beat"])
-    for st, en, br in windows:
+    on_beat(spec, tmap, broll, total, tmap["beat"])
+    for st, en, br in broll:
         cut = []
         for sid, clip, a, b, ms in shots:
             if b <= st or a >= en:
@@ -495,8 +501,18 @@ def plan(spec):
     # a join where the same footage simply runs on (hook lead -> first words) is not a visible cut
     seamless = {b[2] for a, b in zip(shots, shots[1:]) if a[1] == b[1] and abs(a[4] + a[3] - a[2] - b[4]) < 0.05}
     tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0} - seamless)
-    crops = face_zooms(spec, shots, tmap, seamless, notes)
-    tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b, "in": ms, "crop": crops.get(sid)}
+    windows = {}                                 # the 9:16 part of clips that have another shape
+    for clip in {s[1] for s in shots}:
+        spans = [(ms, ms + b - a) for _sid, c, a, b, ms in shots if c == clip]
+        windows[clip] = faces.window(clips[clip], spans, spec.get("frame", {}).get(clip))
+    for sid, clip, a, b, ms in shots:
+        if windows[clip] and faces.available() and faces.leaves(clips[clip], ms, ms + b - a, windows[clip]):
+            notes.append(f"shot {sid} at {a:.2f} s: wide clip {clip} - the face leaves its 9:16 part: "
+                         'take another part of the clip or set "frame"')
+    tmap["frames"] = windows
+    crops = face_zooms(spec, shots, tmap, seamless, notes, windows)
+    tmap["shots"] = [{"id": sid, "clip": clip, "start": a, "end": b, "in": ms, "crop": crops.get(sid),
+                      "window": windows[clip]}
                      for sid, clip, a, b, ms in shots]                    # build_sfx.py, build_stickers.py, preview.py
     return tmap, shots, notes, removed, total
 
@@ -519,7 +535,8 @@ def main(argv):
         for sid, v in tmap["segments"].items():
             print(f"  segment {sid}: {v['start']:.2f}-{v['end']:.2f}")
         for sid, clip, a, b, ms in shots:
-            print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid]))
+            print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid])
+                  + (f"  9:16 part of a wide clip from x={tmap['frames'][clip][0]:.2f}" if tmap["frames"][clip] else ""))
         for r in removed or ["no pauses cut"]:
             print("  pause", r)
         for q in tmap["left"]:
@@ -537,9 +554,14 @@ def main(argv):
     os.makedirs("assets/audio", exist_ok=True)
     for clip in sorted({s[1] for s in shots}):
         dst = f"assets/video/{clip}.mp4"
-        if not os.path.exists(dst):
+        part = tmap["frames"][clip]
+        known = clip in old.get("frames", {})
+        if part and os.path.exists(dst) and not known:
+            print(f"! {dst} was made before wide clips were framed: delete it to have it made again, unless you cropped it by hand")
+        if not os.path.exists(dst) or (known and old["frames"][clip] != part):
             print("proxy", dst)
-            ffmpeg("-i", clips[clip], "-map", "0:v:0", "-vf", f"{PROXY_SCALE},fps={FPS}", "-an", *PROXY_X264, dst)
+            ffmpeg("-i", clips[clip], "-map", "0:v:0", "-vf", f"{faces.crop_filter(part)}{PROXY_SCALE},setsar=1,fps={FPS}",
+                   "-an", *PROXY_X264, dst)
 
     # index.html blocks (checked before the slow audio work)
     with open("index.html", encoding="utf8") as fh:

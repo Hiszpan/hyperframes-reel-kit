@@ -15,6 +15,7 @@ N. Ending: <what>
 
 CUTS
 - <file>: <what to cut out / where to start>
+- (opt.) wide (16:9) clip <file>: show <the face (default) | left | middle | right part>
 - (opt.) cuts on the beat where nobody speaks: <yes (default) | no>
 - (opt.) A range that cuts a sentence in half: <ask (default) | extend to the end of the sentence | keep the range>
 

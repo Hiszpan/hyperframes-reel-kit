@@ -53,15 +53,16 @@ def read(name, default):
 
 def picture(job):
     """One shot as a small silent file; cached, so only changed shots are made again."""
-    src, start, frames, crop = job
+    src, start, frames, crop, part = job
     stamp = f"{os.path.abspath(src)}{os.path.getmtime(src)}" if src else "black"
-    dst = f"{CACHE}/{hashlib.sha1(f'{stamp}|{start}|{frames}|{SIZE}|{crop}'.encode()).hexdigest()[:16]}.mp4"
+    dst = f"{CACHE}/{hashlib.sha1(f'{stamp}|{start}|{frames}|{SIZE}|{crop}|{part}'.encode()).hexdigest()[:16]}.mp4"
     if not os.path.exists(dst):
         w, h = SIZE
         # same geometry as the proxies of build_timeline.py; the crop is a face zoom
         cut = "crop=iw*{2}:ih*{2}:iw*{0}:ih*{1},".format(*crop) if crop else ""
+        cut = faces.crop_filter(part) + cut
         inp = ["-ss", str(start), "-i", src, "-map", "0:v:0", "-vf",
-               f"fps={FPS},{cut}scale={w}:{h},format=yuv420p,tpad=stop=-1:stop_mode=clone"] if src else \
+               f"fps={FPS},{cut}scale={w}:{h},setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone"] if src else \
               ["-f", "lavfi", "-i", f"color=black:s={w}x{h}:r={FPS},format=yuv420p"]
         build_timeline.ffmpeg(*inp, "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", "veryfast",
                               "-crf", "23", "-g", "15", "-video_track_timescale", "15360", dst + ".part.mp4")
@@ -76,12 +77,12 @@ def rough_cut(spec, tmap, shots, total):
     for sid, clip, a, b, ms in shots:
         a, b = round(a * FPS), round(b * FPS)
         if a > t:                                        # a hole without picture
-            jobs.append((None, 0, a - t, None))
+            jobs.append((None, 0, a - t, None, None))
         if b > max(a, t):
-            jobs.append((clips[clip], round(ms + max(0, t - a) / FPS, 4), b - max(a, t), crops[sid]))
+            jobs.append((clips[clip], round(ms + max(0, t - a) / FPS, 4), b - max(a, t), crops[sid], tmap["frames"][clip]))
             t = b
     if round(total * FPS) > t:
-        jobs.append((None, 0, round(total * FPS) - t, None))
+        jobs.append((None, 0, round(total * FPS) - t, None, None))
     with ThreadPoolExecutor(3) as ex:
         files = list(ex.map(picture, jobs))
     inputs, chain = [], []
@@ -189,6 +190,7 @@ def table(spec, tmap, shots, groups, notes, total):
             "sfx": "\n".join(f"{short(k)} @{t:.2f}" for t, k in sorted(sounds) if here(t)),
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
                               + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
+                              + ["wide clip, only its 9:16 part is shown"] * bool(tmap["frames"][clip])
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
             # sounds without a word and pauses that are still in this row: [clip, from, to, kind] in source seconds
             "left": [[q["clip"], q["from"], q["to"], q["kind"]] for q in tmap["left"] if here(q["at"])]})

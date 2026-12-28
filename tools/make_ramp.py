@@ -26,6 +26,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import faces  # noqa: E402
 from build_timeline import FPS, PROXY_SCALE, PROXY_X264  # noqa: E402
 
 W, H = 1080, 1920
@@ -52,6 +53,7 @@ def main():
     ap.add_argument("--ramp-at", type=float, required=True, help="output second where the ramp starts")
     ap.add_argument("--ramp-len", type=float, required=True, help="ramp length in output seconds")
     ap.add_argument("--extra", type=float, required=True, help="source seconds skipped by the ramp")
+    ap.add_argument("--frame", type=float, help="wide clip: middle of the 9:16 part, 0-1 (default: the face)")
     a = ap.parse_args()
 
     fps_in = source_fps(a.src_file)
@@ -61,7 +63,7 @@ def main():
 
     n = round(a.dur * FPS)
     edges = [src_t(k / FPS) for k in range(n + 1)]
-    scale = PROXY_SCALE.replace(":sws_dither=ed", "")      # dither happens on the 16->8 bit encode below
+    scale = faces.crop_filter(faces.window(a.src_file, [(a.src, edges[-1])], a.frame)) + PROXY_SCALE.replace(":sws_dither=ed", "")      # dither happens on the 16->8 bit encode below
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", str(a.src), "-t", str(edges[-1] + 0.05 - a.src),
                             "-i", a.src_file, "-map", "0:v:0", "-vf", f"{scale},fps={fps_in}",
                             "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE)
