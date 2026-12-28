@@ -6,7 +6,8 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 |---|---|---|
 | `CLAUDE.md` | Claude Code, automatically at session start | Working rules: setup, workflow, tools, technical, editing, audio, colour, captions |
 | `frame.md` | HyperFrames, automatically from the project directory | Brand: colours, typography, zones, layers and hosts, components, sticker presets |
-| `NEW-REEL-PROMPT.md` | You | Prompt template: reel content only (hook, script, stickers, cuts, music) |
+| `NEW-REEL-PROMPT.md` | You | Prompt template, starts with `/ig-buddy`: reel content only (hook, script, stickers, cuts, music) |
+| `.claude/skills/ig-buddy` | Claude | Director: concepts, hooks, script, publishing package. Copy the hidden `.claude` folder too |
 | `tools/build_timeline.py` | Claude | The cut from one JSON: proxies (wide clips cropped to 9:16 around the face), shots, pause removal, face zooms on jump cuts, b-roll cuts on the beat where nobody speaks, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
 | `tools/beats.py` | (library) | Beat times of a music track |
 | `tools/faces.py`, `faces.ps1` | (library) | Where the faces are (detector built into Windows), and a closer framing that keeps them whole |

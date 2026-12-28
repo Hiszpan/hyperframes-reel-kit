@@ -2,6 +2,7 @@
 
 This file applies to every reel in this folder and its subfolders.
 The kit sits next to this file: `frame.md`, `assets/fonts/`, `assets/audio/`, `tools/`.
+Creative process (concept, hook, script, publishing package): the `ig-buddy` skill. This file: how the reel is built.
 
 ## Starting a reel
 

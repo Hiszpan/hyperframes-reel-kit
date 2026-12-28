@@ -1,9 +1,16 @@
 # New reel prompt
 
 Drop the material into `references/`, fill this in and paste it. `CLAUDE.md` covers the rest of the rules.
+Leave out what you don't know: Claude will ask once, in one message. No script yet? Leave out HOOK and SCRIPT, and Claude proposes concepts and hooks from the clips.
 A sticker with no options = alone on screen: pops in centred at chin level; two at once: fly in from the left and the right. Default level, background removed.
 
 ```text
+/ig-buddy
+PLACE AND TOPIC: <Place X, what happens>
+MY IDEA (opt.): <claim or joke>
+MUST BE IN / NOT TO SHOW (opt.): <clips, moments, faces>
+FACTS I AM SURE OF (opt.): <prices, names, numbers>
+
 HOOK
 <shot, text, title (big), sound, effect>
 - zoom-out + whoosh: <yes (default) | no>
