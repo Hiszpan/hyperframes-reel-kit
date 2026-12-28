@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import timeline_map  # noqa: E402
+
 RATE = 2                                             # looks per second
 SCALE, MIN_SCALE = 1.12, 1.05                        # frame.md › face-zoom
 NEAR = .10                                           # a face lower than this share of the frame is a stranger
@@ -77,8 +80,10 @@ def closer(path, t0, t1, force=False):
     return (round(x, 4), round(y, 4), round(size, 4)), None
 
 
-def covers(box, t0, t1, shots, clips):
+def covers(box, t0, t1, shots, clips, forehead=.1):
     """True if box (x, y, w, h in px) lies on a face for at least half of reel seconds t0..t1; a brush is fine.
+
+    forehead: how far above the detector's box (eyebrows) the face starts, in face heights; negative = lower, at the eyes.
 
     shots: timeline_map.json > shots (with their face zoom), clips: timeline.json > clips."""
     bx0, by0, bx1, by1 = box[0] / 1080, box[1] / 1920, (box[0] + box[2]) / 1080, (box[1] + box[3]) / 1920
@@ -95,7 +100,19 @@ def covers(box, t0, t1, shots, clips):
         for x, y, w, h in found[min(i, len(found) - 1)] if found else []:
             x, y, w, h = (x - cx) / size, (y - cy) / size, w / size, h / size
             # the detector's box ends at the eyebrows: 0.1 more for the forehead; 0.1 at the other edges may be touched
-            if h > .08 and x + .1 * w < bx1 and x + .9 * w > bx0 and y - .1 * h < by1 and y + .9 * h > by0:
+            if h > .08 and x + .1 * w < bx1 and x + .9 * w > bx0 and y - forehead * h < by1 and y + .9 * h > by0:
                 hits += 1
                 break
     return hits >= looks / 2
+
+
+def footage():
+    """(shots, clips) of the reel for the face check, or None when it cannot be made."""
+    try:
+        with open(timeline_map.MAP, encoding="utf8") as fh:
+            shots = json.load(fh)["shots"]
+        with open("timeline.json", encoding="utf8") as fh:
+            clips = json.load(fh)["clips"]
+    except (OSError, KeyError, ValueError):
+        return None
+    return (shots, clips) if available() and all("in" in s for s in shots) else None

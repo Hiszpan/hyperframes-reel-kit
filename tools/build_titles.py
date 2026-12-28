@@ -31,6 +31,8 @@ end      optional. A title never runs across a cut (cuts from timeline_map.json)
          Under 2.9 s is reported with "!": plan the cut so the shot holds the title for 3 s.
          big (hook, closing question): 1-1.5 s - default start + 1.5 s, or the first cut between
          start + 0.5 and start + 1.5. Outside 1.0-1.6 s is reported with "!".
+A title that reaches the eyes of a face for half of its time or more is reported with "!" and a way out (faces.py, Windows only);
+"face_ok": true on the title accepts it.
 sfx (optional, max 1.0 s): written as <audio> between <!-- SFX:titles --> and <!-- /SFX:titles -->
 in index.html (markers are added before the end of #root if missing). Volume is automatic
 (tools/sfx_level.py); "sfx_trim_db" nudges it (hook whoosh: 6), "sfx_volume" overrides it.
@@ -49,19 +51,21 @@ import sys
 from PIL import ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import faces  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
 FONT = "assets/fonts/Montserrat-Black.ttf"
 STD_PX = 100       # frame.md › typography.title.px
 BIG_PX = 130       # frame.md › typography.title-big.px
-MAXW = 918
+MAXW, TOP = 918, 346
 MAX_LINES = 2
 MAX_EMOJI = 2      # frame.md › components.title.emoji
 EMOJI_ADV = 1.06   # 1em image + 0.06em margin
 DUR, DUR_MIN, DUR_MAX = 1.5, 1.0, 1.6   # big titles: 1-1.5 s (CLAUDE.md › Titles)
 STD_DUR, STD_MIN, STD_MAX = 3.0, 2.9, 3.1   # standard titles: 3 s
 CUT_MIN = 0.5      # a title never runs across a cut: it ends on the first cut after start + 0.5 s
+EYES = -0.15       # titles sit on caps and foreheads by design: only one that reaches the eyes is reported
 ORPHAN_CHARS = 2   # a last line of one word with <= 2 letters is a lone short word
 
 
@@ -105,14 +109,15 @@ def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def main(src, dst=None, index=None, dry=False):
-    data = json.load(open(src, encoding="utf8"))
+def emojis(t):
+    e = t.get("emoji") or []
+    return [e] if isinstance(e, str) else e
+
+
+def measure(titles):
+    """{id: px, lines after wrapping, warnings, box of the drawn text}"""
     font = ImageFont.truetype(FONT, 1000)
     em = lambda s: font.getlength(s) / 1000.0
-
-    def emojis(t):
-        e = t.get("emoji") or []
-        return [e] if isinstance(e, str) else e
 
     def wrap(t, px):
         """Lines after auto-wrap at MAXW (the emoji stays on the last line) + warnings."""
@@ -146,14 +151,61 @@ def main(src, dst=None, index=None, dry=False):
             warn.append(f"{len(lines)} lines (max {MAX_LINES}): {' / '.join(lines)} - shorten the text or ask the user")
         return lines, warn
 
-    titles = data["titles"]
-    layout = {}
+    out = {}
     for i, t in enumerate(titles):
         tid = "tt-" + t.get("id", str(i + 1))
         big = t.get("type", "standard") == "big"
         px = t.get("px") or (BIG_PX if big else STD_PX)
         lines, warn = wrap(t, px)
-        layout[tid] = (px, lines)
+        width = max([em(ln) * px for ln in lines[:-1]] + [em(lines[-1]) * px + ((em(" ") + EMOJI_ADV * len(emojis(t))) * px if emojis(t) else 0)])
+        # the drawn letters: capitals fill about 0.7 of the line height
+        out[tid] = {"px": px, "lines": lines, "warn": warn, "box": (540 - width / 2, TOP + 0.18 * px, width, (1.08 * len(lines) - 0.36) * px)}
+    return out
+
+
+def when(titles, cut_list, tmap=None, total=None):
+    """{id: (start, end)} in reel seconds."""
+    if total is None:
+        try:
+            with open(timeline_map.MAP, encoding="utf8") as fh:
+                total = max(s["end"] for s in json.load(fh)["shots"])
+        except (OSError, KeyError, ValueError):
+            total = 1e9
+    starts, out = sorted(timeline_map.resolve(t["start"], tmap) for t in titles), {}
+    for i, t in enumerate(titles):
+        st = timeline_map.resolve(t["start"], tmap)
+        if "end" in t:
+            en = timeline_map.resolve(t["end"], tmap)
+        elif t.get("type", "standard") == "big":
+            en = next((c for c in cut_list if st + CUT_MIN < c <= st + DUR), timeline_map.snap(st + DUR))
+        else:
+            ends = [st + STD_DUR, total] + [c for c in cut_list if c > st + CUT_MIN] + [s for s in starts if s > st]
+            en = timeline_map.snap(min(ends))
+        out["tt-" + t.get("id", str(i + 1))] = st, en
+    return out
+
+
+def on_face(t, look, st, en, shots, clips):
+    """None, or a way out, for a title that covers a face. "face_ok": true accepts it."""
+    if t.get("face_ok") or not faces.covers(look["box"], st, en, shots, clips, EYES):
+        return None
+    ways, (x, y, w, h) = [], look["box"]
+    zoomed = [s["id"] for s in shots if s.get("crop") and s["start"] < en and s["end"] > st]
+    if zoomed and not faces.covers(look["box"], st, en, [{**s, "crop": None} for s in shots], clips, EYES):
+        ways.append(f"leave shot {', '.join(zoomed)} wide (\"face_zoom\" skip)")
+    if len(look["lines"]) > 1 and not faces.covers((x, y, w, 0.72 * look["px"]), st, en, shots, clips, EYES):
+        ways.append("shorten it to one line")
+    return " or ".join(ways) or "show it on another shot or shorten it"
+
+
+def main(src, dst=None, index=None, dry=False):
+    data = json.load(open(src, encoding="utf8"))
+    titles = data["titles"]
+    layout = measure(titles)
+    for i, t in enumerate(titles):
+        tid = "tt-" + t.get("id", str(i + 1))
+        big = t.get("type", "standard") == "big"
+        px, lines, warn = (layout[tid][k] for k in ("px", "lines", "warn"))
         print(f"  {tid}: {'big' if big else 'standard'} {px}px  {' / '.join(lines)}")
         for w in warn:
             print(f"! title {tid}: {w}")
@@ -164,28 +216,16 @@ def main(src, dst=None, index=None, dry=False):
 
     blocks, js, sfx = [], [], []
     cut_list = cuts()
-    starts = sorted(timeline_map.resolve(t["start"]) for t in titles)
+    times, film = when(titles, cut_list), faces.footage()
     for i, t in enumerate(titles):
         tid = "tt-" + t.get("id", str(i + 1))
-        px, lines = layout[tid]
+        px, lines = layout[tid]["px"], layout[tid]["lines"]
         lines = [esc(ln) for ln in lines]
         if emojis(t):
             lines[-1] += " " + "".join(f'<img class="em" src="assets/pictures/emoji-{c}.svg" alt="" />' for c in emojis(t))
         inner = "<br />".join(f'<span class="ln">{ln}</span>' for ln in lines)
-        st = timeline_map.resolve(t["start"])
+        st, en = times[tid]
         big = t.get("type", "standard") == "big"
-        if "end" in t:
-            en = timeline_map.resolve(t["end"])
-        elif big:
-            en = next((c for c in cut_list if st + CUT_MIN < c <= st + DUR), timeline_map.snap(st + DUR))
-        else:
-            try:
-                with open(timeline_map.MAP, encoding="utf8") as fh:
-                    total = max(s["end"] for s in json.load(fh)["shots"])
-            except (OSError, KeyError, ValueError):
-                total = st + STD_DUR
-            ends = [st + STD_DUR, total] + [c for c in cut_list if c > st + CUT_MIN] + [s for s in starts if s > st]
-            en = timeline_map.snap(min(ends))
         shortest, longest = (DUR_MIN, DUR_MAX) if big else (STD_MIN, STD_MAX)
         crossed = [c for c in cut_list if st + 0.02 < c < en - 0.02]
         if crossed:
@@ -193,6 +233,9 @@ def main(src, dst=None, index=None, dry=False):
         if not shortest <= round(en - st, 2) <= longest:
             print(f"! title {tid}: on screen {en - st:.2f} s (rule {shortest}-{longest} s)"
                   + ("" if big else " - move the cut or the title so the shot holds it for 3 s"))
+        problem = film and on_face(t, layout[tid], st, en, *film)
+        if problem:
+            print(f"! title {tid}: covers a face at {st:.2f} s - {problem}")
         blocks.append(
             f'    <div id="{tid}" class="tt clip" data-start="{st}" data-duration="{round(en - st, 4)}">'
             f'<div id="{tid}-in" class="tt-in" data-layout-allow-safe-zone style="font-size: {px}px">{inner}</div></div>')
@@ -206,7 +249,7 @@ def main(src, dst=None, index=None, dry=False):
   <style>
     @font-face {{ font-family: "Montserrat Black HF"; src: url("assets/fonts/Montserrat-Black.ttf") format("truetype"); font-weight: 900; }}
     #root {{ position: absolute; inset: 0; pointer-events: none; }}
-    .tt {{ position: absolute; left: 0; top: 346px; width: 1080px; height: 400px; overflow: visible; }}
+    .tt {{ position: absolute; left: 0; top: {TOP}px; width: 1080px; height: 400px; overflow: visible; }}
     .tt-in {{
       width: 1080px; text-align: center; transform-origin: 50% 30%;
       font-family: "Montserrat Black HF", "Montserrat", sans-serif; font-weight: 900; text-transform: uppercase;

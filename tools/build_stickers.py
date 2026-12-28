@@ -37,7 +37,8 @@ the captions (band y 1135–1227; the fly-in tilt and overshoot are allowed for)
   x, y     top-left of the box in px; an explicit y wins over level
   w, h     explicit size (only when asked); one of them alone -> the other from the image aspect
   A box that still reaches into the caption band (explicit x/y/w/h) is reported with "!".
-  A sticker on a face for half of its time or more is reported with "!" and the free places (faces.py, Windows only).
+  A sticker on a face for half of its time or more is reported with "!" and the free places (faces.py, Windows only);
+  "face_ok": true accepts it.
 start, end, at: reel seconds or anchors such as "B@11.50" / "B.end" (tools/timeline_map.py).
 end      optional: default start + 1.5 s, or the first cut between start + 1.0 and start + 1.5
          (cuts from timeline_map.json). A fly-in or pop on screen < 1.0 or > 1.6 s is reported with "!".
@@ -107,16 +108,59 @@ def cuts():
         return []
 
 
-def footage():
-    """(shots, clips) of the reel for the face check, or None when it cannot be made."""
-    try:
-        with open(timeline_map.MAP, encoding="utf8") as fh:
-            shots = json.load(fh)["shots"]
-        with open("timeline.json", encoding="utf8") as fh:
-            clips = json.load(fh)["clips"]
-    except (OSError, KeyError, ValueError):
+def place(stk, cut_list, tmap=None):
+    """Fill in when, how and where every sticker shows: start, end, preset, "box" (x, y, w, h), "from" (side)."""
+    for s in stk:
+        s["start"] = timeline_map.resolve(s["start"], tmap)
+        if "end" in s:
+            s["end"] = timeline_map.resolve(s["end"], tmap)
+        else:
+            s["end"] = next((c for c in cut_list if s["start"] + DUR_MIN <= c <= s["start"] + DUR),
+                            timeline_map.snap(s["start"] + DUR))
+    for i, s in enumerate(stk):                      # default preset: alone on screen -> pop, centred
+        if "preset" not in s:
+            shared = any(s["start"] < o["end"] and o["start"] < s["end"] for j, o in enumerate(stk) if j != i)
+            sided = s.get("side") in ("left", "right") or "x" in s
+            s["preset"] = "fly-in" if shared or sided else "pop"
+            if shared and not sided:                 # two at once: the first from the left, the other from the right
+                first = all(s["start"] < o["start"] or (s["start"] == o["start"] and i < j)
+                            for j, o in enumerate(stk) if j != i and s["start"] < o["end"] and o["start"] < s["end"])
+                s.setdefault("side", "left" if first else "right")
+    for i, s in enumerate(stk):
+        level = s.get("level")
+        if level not in LEVELS:
+            sys.exit(f"sticker {s.get('id', i + 1)}: unknown level {level!r} (high | low | under)")
+        lv = LEVELS[level]
+        iw, ih = Image.open(s["src"]).size if os.path.exists(s["src"]) else (1, 1)
+        if "w" in s and "h" in s:
+            w, h = s["w"], s["h"]
+        elif "w" in s:
+            w, h = s["w"], round(s["w"] * ih / iw)
+        elif "h" in s:
+            w, h = round(s["h"] * iw / ih), s["h"]
+        else:                                        # fit into the level's box
+            k = min(lv["box"][0] / iw, lv["box"][1] / ih)
+            w, h = round(iw * k), round(ih * k)
+        side = s.get("side") or ("center" if s["preset"] == "pop" and "x" not in s
+                                 else "right" if "x" in s and s["x"] + w / 2 > 540 else "left")
+        if level == "under":
+            x = s.get("x", {"left": UNDER_LEFT, "center": round(540 - w / 2),
+                            "right": UNDER_RIGHT_EDGE - w}[side])
+        else:
+            x = s.get("x", {"left": DEF_LEFT, "center": round(540 - w / 2), "right": DEF_RIGHT_EDGE - w}[side])
+        y = s["y"] if "y" in s else (lv["top"] if "top" in lv else lv["bottom"] - h)
+        s["box"], s["from"] = (x, y, w, h), side
+
+
+def on_face(s, shots, clips):
+    """None, or the places that are free, for a placed sticker that covers a face. "face_ok": true accepts it."""
+    x, y, w, h = s["box"]
+    if s["preset"] == "fly-across" or s.get("face_ok") or not faces.covers(s["box"], s["start"], s["end"], shots, clips):
         return None
-    return (shots, clips) if faces.available() and all("in" in s for s in shots) else None
+    free = [name for name, fx, fy in (("side left", DEF_LEFT, y), ("side right", DEF_RIGHT_EDGE - w, y),
+                                      ("level low", x, LEVELS["low"]["bottom"] - h))
+            if not faces.covers((fx, fy, w, h), s["start"], s["end"], shots, clips)]
+    return f"free there: {', '.join(free)}" if free else "no free place, show it on another word"
 
 
 def media_len(path, default=1.0):
@@ -148,24 +192,9 @@ def main(src, dst, index=None):
     data = json.load(open(src, encoding="utf8"))
     css, blocks, js, sfx = [], [], [], []
 
-    cut_list, film = cuts(), footage()
-    for s in data["stickers"]:
-        s["start"] = timeline_map.resolve(s["start"])
-        if "end" in s:
-            s["end"] = timeline_map.resolve(s["end"])
-        else:
-            s["end"] = next((c for c in cut_list if s["start"] + DUR_MIN <= c <= s["start"] + DUR),
-                            timeline_map.snap(s["start"] + DUR))
+    cut_list, film = cuts(), faces.footage()
     stk = data["stickers"]
-    for i, s in enumerate(stk):                      # default preset: alone on screen -> pop, centred
-        if "preset" not in s:
-            shared = any(s["start"] < o["end"] and o["start"] < s["end"] for j, o in enumerate(stk) if j != i)
-            sided = s.get("side") in ("left", "right") or "x" in s
-            s["preset"] = "fly-in" if shared or sided else "pop"
-            if shared and not sided:                 # two at once: the first from the left, the other from the right
-                first = all(s["start"] < o["start"] or (s["start"] == o["start"] and i < j)
-                            for j, o in enumerate(stk) if j != i and s["start"] < o["end"] and o["start"] < s["end"])
-                s.setdefault("side", "left" if first else "right")
+    place(stk, cut_list)
     for i, s in enumerate(stk):                      # default sound
         if s.get("sfx") or s["preset"] not in ("fly-in", "pop"):
             continue
@@ -179,40 +208,16 @@ def main(src, dst, index=None):
         box, art = f"stk-{sid}", f"{sid}-art"
         st, en = s["start"], s["end"]
         preset = s["preset"]
-        level = s.get("level")
-        if level not in LEVELS:
-            sys.exit(f"sticker {sid}: unknown level {level!r} (high | low | under)")
-        lv = LEVELS[level]
-        iw, ih = Image.open(s["src"]).size if os.path.exists(s["src"]) else (1, 1)
-        if "w" in s and "h" in s:
-            w, h = s["w"], s["h"]
-        elif "w" in s:
-            w, h = s["w"], round(s["w"] * ih / iw)
-        elif "h" in s:
-            w, h = round(s["h"] * iw / ih), s["h"]
-        else:                                        # fit into the level's box
-            k = min(lv["box"][0] / iw, lv["box"][1] / ih)
-            w, h = round(iw * k), round(ih * k)
-        side = s.get("side") or ("center" if preset == "pop" and "x" not in s
-                                 else "right" if "x" in s and s["x"] + w / 2 > 540 else "left")
-        if level == "under":
-            x = s.get("x", {"left": UNDER_LEFT, "center": round(540 - w / 2),
-                            "right": UNDER_RIGHT_EDGE - w}[side])
-        else:
-            x = s.get("x", {"left": DEF_LEFT, "center": round(540 - w / 2), "right": DEF_RIGHT_EDGE - w}[side])
-        y = s["y"] if "y" in s else (lv["top"] if "top" in lv else lv["bottom"] - h)
+        (x, y, w, h), side = s["box"], s["from"]
         if preset in ("fly-in", "pop"):
             r = rise(w, h)
             if x < CAP_RIGHT and x + w > CAP_LEFT and y - r < CAP_BOTTOM and y + h + r > CAP_TOP:
                 print(f"! sticker {sid}: box {x},{y} {w}x{h} reaches into the caption band (y {CAP_TOP}-{CAP_BOTTOM})")
             if not DUR_MIN <= en - st <= DUR_MAX:
                 print(f"! sticker {sid}: on screen {en - st:.2f} s (rule 1-1.5 s)")
-            if film and faces.covers((x, y, w, h), st, en, *film):
-                free = [name for name, fx, fy in (("side left", DEF_LEFT, y), ("side right", DEF_RIGHT_EDGE - w, y),
-                                                  ("level low", x, LEVELS["low"]["bottom"] - h))
-                        if not faces.covers((fx, fy, w, h), st, en, *film)]
-                print(f"! sticker {sid}: covers a face at {st:.2f} s - "
-                      + (f"free there: {', '.join(free)}" if free else "no free place, show it on another word"))
+            problem = film and on_face(s, *film)
+            if problem:
+                print(f"! sticker {sid}: covers a face at {st:.2f} s - {problem}")
         css.append(f'    #{box} {{ left: {x}px; top: {y}px; width: {w}px; height: {h}px; }}')
         blocks.append(
             f'    <div id="{box}" class="stk clip" data-start="{st}" data-duration="{round(en - st, 4)}" data-layout-ignore>\n'
