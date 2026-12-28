@@ -132,6 +132,9 @@ def questions(spec, tmap, notes, titles, stickers, extras, total):
         m = re.match(r"ASK about clip .+?, shots (.+?): (.+?) when zoomed in", x)
         out += [(start[sid], f"Stays wide: {m[2]} when zoomed in. Zoom in anyway?") for sid in m[1].split(", ")] if m else []
     for x in notes:
+        m = re.match(r"ASK about the shape of clip (.+?): it (.+\?)", x)
+        out += [(min(s["start"] for s in tmap["shots"] if s["clip"] == m[1]), f"Clip {m[1]} {m[2]}")] if m else []
+    for x in notes:
         m = re.match(r"(\w+): voice-over (\S+) is not recorded yet", x)
         out += [(tmap["segments"][m[1]]["start"], f"Voice-over {m[2]} is not recorded yet.")] if m else []
     for p in tracks.parts(extras, tmap, total):
@@ -194,7 +197,7 @@ def table(spec, tmap, shots, groups, notes, total):
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
                               + [f"voice-over {build_timeline.voice_name(segs[seg])}"] * ("voiceover" in segs[seg])
                               + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
-                              + ["wide clip, only its 9:16 part is shown"] * bool(tmap["frames"][clip])
+                              + ([build_timeline.part_text(tmap["frames"][clip])] if tmap["frames"][clip] and build_timeline.fit_of(spec, clip) else [])
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
             # sounds without a word and pauses that are still in this row: [clip, from, to, kind] in source seconds
             "left": [[q["clip"], q["from"], q["to"], q["kind"]] for q in tmap["left"] if here(q["at"])]})

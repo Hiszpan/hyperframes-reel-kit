@@ -9,7 +9,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `NEW-REEL-PROMPT.md` | You | Prompt template, starts with `/ig-buddy`: reel content only (hook, script, stickers, cuts, music) |
 | `.claude/skills/ig-buddy` | Claude | Director: concepts, hooks, script, publishing package. Copy the hidden `.claude` folder too |
 | `tools/analyze.py` | Claude | Inventory of a new reel: clip list, contact sheets, speech with word times, where the music starts |
-| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies (wide clips cropped to 9:16 around the face), shots, pause removal, face zooms on jump cuts, b-roll cuts on the beat where nobody speaks, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
+| `tools/build_timeline.py` | Claude | The cut from one JSON: proxies (horizontal clips whole with black bars, or filling the frame around the face), shots, pause removal, face zooms on jump cuts, b-roll cuts on the beat where nobody speaks, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
 | `tools/beats.py` | (library) | Beat times of a music track |
 | `tools/faces.py`, `faces.ps1` | (library) | Where the faces are (detector built into Windows), and a closer framing that keeps them whole |
 | `tools/timeline_map.py` | (library) | Time anchors (`"B@11.50"`) for titles and stickers |

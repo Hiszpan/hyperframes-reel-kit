@@ -32,7 +32,9 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
                                                               # the same key on a segment works in that segment only
   "no_caption":  [["S.start", "S.end"]],
   "face_zoom":   true,                                        # default; false = off, or {"force": [clips], "skip": [shots]}
-  "frame":       {"0928": 0.36},                              # optional: middle of the 9:16 part of a wide clip (0-1)
+  "fit":         {"0928": "cover"},                           # clips that are not 9:16: "contain" = whole, black bars (default),
+                                                              # "cover" = fills the frame; one word instead of {} = all of them
+  "frame":       {"0928": 0.36},                              # optional: middle of the 9:16 part of a wide clip (0-1); means "cover"
   "beat":        true,                                        # default; false = off (also on one b-roll)
   "looks":       ["vivid", "skin-protect"],                   # optional, only on request; "vivid" alone ok
   "grade":       {"adjust": {"vibrance": 0.5}}                # optional raw override
@@ -51,9 +53,10 @@ Never in the hook (first 1.1 s) or on a shot with a punch zoom or zoom-out of ex
 stay whole gets no zoom and its clip a "! ASK" line; when the user wants it anyway: "face_zoom": {"force": ["<clip>"]}.
 "skip" lists shot ids that stay wide. Needs Windows (faces.py).
 
-Wide clips: a 16:9 clip is never stretched. Its 9:16 part is shown, around the face seen in the shots that use it, or
-the middle without a face. "frame" sets the place by hand (0 = left edge, 1 = right). One place per clip: a shot where the
-face leaves it is reported.
+Clips of another shape (16:9 above all) are never stretched. By default the whole clip is shown, with black bars, and
+without automatic face zooms; the "! ASK about the shape" line stays until "fit" says "contain" or "cover". "cover" fills the
+frame with the 9:16 part around the face seen in the shots that use the clip, or the middle without a face. "frame" sets the
+place by hand (0 = left edge, 1 = right). One place per clip: a shot where the face leaves it is reported.
 
 Voice-over: the recording is a segment like any other. Silence and clicks at both ends are cut, pauses are removed, its
 loudness is matched to the speech from the camera, the music goes down under it and it gets captions from
@@ -499,6 +502,29 @@ def face_zooms(spec, shots, tmap, seamless, notes, windows):
     return crops
 
 
+def fit_of(spec, clip):
+    """"contain" | "cover" | None when nobody has decided yet (shown whole until then)."""
+    fit = spec.get("fit", {})
+    fit = fit if isinstance(fit, str) else fit.get(clip) or ("cover" if clip in spec.get("frame", {}) else None)
+    if fit not in (None, "contain", "cover"):
+        sys.exit(f'"fit" of clip {clip}: "{fit}" is not "contain" or "cover"')
+    return fit
+
+
+def part_text(part):
+    return f"shown whole, black bars {faces.bars(part)}" if faces.bars(part) else \
+        f"fills the frame, {min(part[2:]):.0%} of its {'width' if part[2] < 1 else 'height'} is shown"
+
+
+def shape_question(path, part):
+    """What the user has to decide about a clip that is not 9:16."""
+    w, h = faces.size(path)
+    name = "horizontal" if w > h else "square" if w == h else "not 9:16"
+    side, left = ("width", 9 * h / (16 * w)) if part[3] > 1 else ("height", 16 * w / (9 * h))
+    return (f"is {name} ({w}x{h}), so it is shown whole, with black bars {faces.bars(part)}. "
+            f"Keep it so, or fill the frame and see only {left:.0%} of its {side}?")
+
+
 def plan(spec):
     """The cut without writing anything: (tmap, shots, notes, removed pauses, total). Also used by preview.py.
 
@@ -569,10 +595,14 @@ def plan(spec):
     # a join where the same footage simply runs on (hook lead -> first words) is not a visible cut
     seamless = {b[2] for a, b in zip(shots, shots[1:]) if a[1] == b[1] and abs(a[4] + a[3] - a[2] - b[4]) < 0.05}
     tmap["cuts"] = sorted({a for _sid, _c, a, _b, _ms in shots if a > 0} - seamless)
-    windows = {}                                 # the 9:16 part of clips that have another shape
-    for clip in {s[1] for s in shots}:
+    windows = {}                                 # the 9:16 frame on clips that have another shape
+    for clip in dict.fromkeys(s[1] for s in shots):
         spans = [(ms, ms + b - a) for _sid, c, a, b, ms in shots if c == clip]
-        windows[clip] = faces.window(clips[clip], spans, spec.get("frame", {}).get(clip))
+        fit = fit_of(spec, clip)
+        windows[clip] = faces.window(clips[clip], spans, spec.get("frame", {}).get(clip), fit or "contain")
+        if windows[clip] and not fit:
+            notes.append(f"ASK about the shape of clip {clip}: it {shape_question(clips[clip], windows[clip])} "
+                         f'"fit": {{"{clip}": "contain"}} or "cover"')
     for sid, clip, a, b, ms in shots:
         if windows[clip] and faces.available() and faces.leaves(clips[clip], ms, ms + b - a, windows[clip]):
             notes.append(f"shot {sid} at {a:.2f} s: wide clip {clip} - the face leaves its 9:16 part: "
@@ -604,7 +634,7 @@ def main(argv):
             print(f"  segment {sid}: {v['start']:.2f}-{v['end']:.2f}")
         for sid, clip, a, b, ms in shots:
             print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid])
-                  + (f"  9:16 part of a wide clip from x={tmap['frames'][clip][0]:.2f}" if tmap["frames"][clip] else ""))
+                  + (f"  {part_text(tmap['frames'][clip])}" if tmap["frames"][clip] else ""))
         for r in removed or ["no pauses cut"]:
             print("  pause", r)
         for q in tmap["left"]:

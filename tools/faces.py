@@ -3,7 +3,8 @@
 Detection uses the detector built into Windows (faces.ps1: nothing to install, works offline). On another system
 available() is False and the tools skip everything that needs faces. Results are cached in cache/faces/.
 Boxes and crops are fractions of the 1080x1920 frame: [x, y, w, h], crop = (x, y, size).
-A clip of another shape (16:9 above all) is never stretched: window() picks the 9:16 part that is shown, around the face."""
+A clip of another shape (16:9 above all) is never stretched: window() says which part of it the frame shows, or how much
+larger than the clip the frame is (black bars)."""
 import hashlib
 import json
 import os
@@ -36,15 +37,19 @@ def size(path, seen={}):
     return seen[path]
 
 
-def window(path, spans, centre=None):
-    """[x, y, w, h]: the 9:16 part of a clip that is shown, or None when the clip is 9:16 itself.
+def window(path, spans, centre=None, fit="cover"):
+    """[x, y, w, h]: the 9:16 frame in fractions of the clip, or None when the clip is 9:16 itself.
 
-    A wide clip is framed around the face seen in spans [(from, to)] of source seconds, without one around the middle;
-    centre (0 left - 1 right) decides instead. A clip taller than 9:16 loses its top and bottom equally."""
+    fit "contain": the whole clip, so the frame is larger than the clip (w or h over 1) and the rest is black.
+    fit "cover": a wide clip is framed around the face seen in spans [(from, to)] of source seconds, without one around the
+    middle; centre (0 left - 1 right) decides instead. A clip taller than 9:16 loses its top and bottom equally."""
     w, h = size(path)
     share = 9 * h / (16 * w)                                             # width that is shown
     if abs(share - 1) < .015:
         return None
+    if fit == "contain":
+        return ([round((1 - share) / 2, 4), 0, round(share, 4), 1] if share > 1 else
+                [0, round((1 - 1 / share) / 2, 4), 1, round(1 / share, 4)])
     if share > 1:
         return [0, round((1 - 1 / share) / 2, 4), 1, round(1 / share, 4)]
     if centre is None:
@@ -52,6 +57,11 @@ def window(path, spans, centre=None):
         middles = sorted(f[0] + f[2] / 2 for f in near)
         centre = middles[len(middles) // 2] if middles else .5
     return [round(min(max(centre - share / 2, 0), 1 - share), 4), 0, round(share, 4), 1]
+
+
+def bars(part):
+    """Where the black bars are: "above and below", "left and right", or "" when the clip fills the frame."""
+    return "" if not part or max(part[2:]) <= 1 else "above and below" if part[3] > 1 else "left and right"
 
 
 def main_faces(path, spans, part=None):
@@ -63,13 +73,17 @@ def main_faces(path, spans, part=None):
 
 def leaves(path, a, b, part):
     """True if the face is cut by the edge of the window for a third of source seconds a..b or more."""
+    if bars(part):
+        return False
     near = main_faces(path, [(a, b)])
     out = [f for f in near if f[0] + .1 * f[2] < part[0] or f[0] + .9 * f[2] > part[0] + part[2]]
     return len(out) * 3 >= max(1, len(near)) and bool(out)
 
 
 def crop_filter(part):
-    """ffmpeg filter (with its comma) that keeps only the window."""
+    """ffmpeg filter (with its comma) that keeps only the window, or adds the black bars."""
+    if bars(part):
+        return "pad=iw*{2}:ih*{3}:-iw*({0}):-ih*({1}):black,".format(*part)
     return "crop=iw*{2}:ih*{3}:iw*{0}:ih*{1},".format(*part) if part else ""
 
 
@@ -105,7 +119,10 @@ def closer(path, t0, t1, force=False, part=None):
     """(crop, problem) for source seconds t0..t1. crop None + problem None = no face to zoom on.
 
     The whole head (hair, cap, beard) of everyone near the camera stays in the picture and no face slides under the
-    captions; if that is impossible crop is None and problem says why. force: zoom on the faces anyway."""
+    captions; if that is impossible crop is None and problem says why. force: zoom on the faces anyway.
+    A clip shown whole, with black bars, is zoomed only by force."""
+    if bars(part) and not force:
+        return None, None
     looks = rows(path, part)[int(t0 * RATE):int(t1 * RATE) + 2]
     seen = [[f for f in r if f[3] >= NEAR] for r in looks]
     near = [f for r in seen for f in r]

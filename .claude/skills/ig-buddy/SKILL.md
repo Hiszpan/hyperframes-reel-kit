@@ -32,7 +32,7 @@ Always ask about the hook, music and color before the script, together with ever
 ### Stage 0: footage inventory
 Run `python -I tools/analyze.py` (`CLAUDE.md > Workflow`, step 1), look at every contact sheet in `analysis/sheets` and read all speech. Make a table: File | Length | What is visible, who says what | Rating (strong / ordinary / bin). Under it: what is missing.
 - Don't describe what you have not seen or heard.
-- Mark wide (16:9) clips: only a third of their width is shown.
+- Mark wide (16:9) clips. Don't ask about them yet: the question whole with black bars or filling the frame comes with the storyboard, where I can see it.
 
 ### Stage 1: concept
 Skip this stage when my prompt already has a script; say only what you would change and why.
