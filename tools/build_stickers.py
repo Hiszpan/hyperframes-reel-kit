@@ -65,6 +65,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import faces  # noqa: E402
+import guard  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
@@ -189,6 +190,7 @@ def write_block(index, tag, body):
 
 
 def main(src, dst, index=None):
+    guard.check("stickers", "sticker sounds")
     data = json.load(open(src, encoding="utf8"))
     css, blocks, js, sfx = [], [], [], []
 
@@ -295,8 +297,9 @@ def main(src, dst, index=None):
         lines.append(tag.replace("{lane}", str(4 + lane)))
     if index:
         write_block(index, "stickers", "\n".join(lines))
+    guard.record("stickers", *["sticker sounds"] * bool(index))
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
-    main(*sys.argv[1:4])
+    main(*[a for a in sys.argv[1:] if not a.startswith("--")][:3])

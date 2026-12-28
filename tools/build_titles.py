@@ -52,6 +52,7 @@ from PIL import ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import faces  # noqa: E402
+import guard  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 
@@ -270,14 +271,16 @@ def main(src, dst=None, index=None, dry=False):
   </script>
 </template>
 """
+    guard.check("titles", "title sounds")
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     open(dst, "w", encoding="utf8").write(html)
     print(f"{len(titles)} titles -> {dst}")
     if index:
         write_sfx(index, "titles", sfx)
+    guard.record("titles", *["title sounds"] * bool(index))
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
-    args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
     main(*args[:3], dry="--dry-run" in sys.argv)

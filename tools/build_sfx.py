@@ -47,6 +47,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guard  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 from build_stickers import media_len, write_block  # noqa: E402
@@ -111,6 +112,8 @@ def scene_cuts(spec, tmap, moments, busy, hooked):
 
 def main(argv):
     dry = "--dry-run" in argv
+    if not dry:
+        guard.check("moment sounds")
     args = [a for a in argv if not a.startswith("--")]
     spec = json.load(open(args[0], encoding="utf8"))
     index = args[1] if len(args) > 1 else "index.html"
@@ -173,6 +176,7 @@ def main(argv):
             ends[lane] = t + dur
         lines.append(tag.replace("{lane}", str(FIRST_TRACK + lane)))
     write_block(index, "moments", "\n".join(lines))
+    guard.record("moment sounds")
 
 
 if __name__ == "__main__":

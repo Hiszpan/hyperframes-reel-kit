@@ -60,6 +60,7 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
 | Where a music track really starts                | `python -I tools/tracks.py ../references/audio/x.mp3`                                                                                         |
 | Hook zoom, zooms, stills, extra sounds, music    | `python -I tools/place_extras.py extras.json index.html`                                                                                      |
 | All of the above in order + `check`              | `python -I tools/build.py`                                                                                                                    |
+| What the user changed in Studio since the last build | `python -I tools/guard.py`                                                                                                                      |
 | Preview page: table, rough cut, raw clips, render | `python -I tools/preview.py`, then `python -I tools/preview.py --serve`                                                                         |
 | Speed ramp (only on request)                     | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8`       |
 
@@ -84,7 +85,7 @@ Derived forms count too: e.g. caption centre y=1181 is `top: 1100px` + `top: 81p
 - Freeze-frame grabs → `assets/pictures/`: `select='gte(t\,X)'` (not `-ss` + the `fps` filter).
 - Freeze frames and slow-mo are not in `timeline.json`: place them by hand in `index.html` outside the markers, as a `.shot` wrapper with z-index 2–19 over the cut. A freeze frame's `<img>` gets the `data-color-grading` copied verbatim from the `<video>` of the shot it freezes (base + looks + override, `› Colour`). The voice from `timeline.json` keeps playing; add a `silence` segment there if the speech must stop.
 - Whisper timings are ±0.1–0.3 s: confirm cut boundaries against the loudness envelope.
-- Check `hyperframes history` before editing, because the user may be editing in Studio in parallel.
+- The user may be editing in Studio in parallel: check `hyperframes history` and `python -I tools/guard.py` before editing. `build.py` stops before it overwrites anything that was changed there (captions, titles, stickers, sounds, music, zooms, stills, shots, voice) and lists the changes. Move every one of them into its JSON file first (a caption word: `"fix"` in `timeline.json`), tell the user what you moved, and only then build with `--force`. Never use `--force` to get rid of the message.
 
 ## Editing
 

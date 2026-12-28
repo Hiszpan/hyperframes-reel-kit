@@ -10,13 +10,16 @@ so captions always stay centred and clear of the TikTok icon rail.
 A word longer than 0.7 s is reported with "!" (usually a stretched Whisper timing).
 
 Usage (from the HyperFrames project root):
-  python -I tools/build_captions.py words.json compositions/captions.html
+  python -I tools/build_captions.py words.json compositions/captions.html [--force]
 """
 import json
 import os
 import sys
 
 from PIL import ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guard  # noqa: E402
 
 FONT = "assets/fonts/Montserrat-Bold.ttf"
 SIZE = 64
@@ -28,6 +31,7 @@ SH = "0 3px 12px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.45)"
 
 
 def main(src, dst):
+    guard.check("captions")
     data = json.load(open(src, encoding="utf8"))
     font = ImageFont.truetype(FONT, SIZE)
     width = lambda ws: sum(font.getlength(w[0]) + PAD for w in ws)
@@ -105,9 +109,10 @@ def main(src, dst):
 """
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     open(dst, "w", encoding="utf8").write(html)
+    guard.record("captions")
     print(f"{len(groups)} groups ->", " | ".join(" ".join(w[0] for w in g) for g in groups))
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")   # Polish words readable in any console
-    main(sys.argv[1], sys.argv[2])
+    main(*[a for a in sys.argv[1:] if not a.startswith("--")][:2])

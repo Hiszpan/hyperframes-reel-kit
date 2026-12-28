@@ -36,6 +36,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guard  # noqa: E402
 import sfx_level  # noqa: E402
 import timeline_map  # noqa: E402
 import tracks  # noqa: E402
@@ -134,6 +135,8 @@ def music_block(spec, tmap, total):
 
 
 def main(argv):
+    guard.check("stills", "music", "zooms", "extra sounds")
+    argv = [a for a in argv if not a.startswith("--")]
     spec = json.load(open(argv[0], encoding="utf8"))
     index = argv[1] if len(argv) > 1 else "index.html"
     with open(timeline_map.MAP, encoding="utf8") as fh:
@@ -208,6 +211,7 @@ def main(argv):
         page = page[:m.start()] + body + page[m.start():]
     open(index, "w", encoding="utf8").write(page)
     write_block(index, "extras", "\n".join(lines))
+    guard.record("stills", "music", "zooms", "extra sounds")
     print(f"{len(zooms)} zooms, {len(stills)} stills, {len(lines)} sounds -> {index}")
 
 
