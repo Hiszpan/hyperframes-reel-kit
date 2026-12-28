@@ -30,7 +30,7 @@ td:nth-child(4){position:relative;min-width:170px}
 <main><table><thead><tr><th>#</th><th>In reel</th><th>Clip (seconds)</th><th>Picture</th><th>Words</th><th>Title</th><th>Sticker</th><th>SFX</th><th>Notes</th></tr></thead><tbody></tbody></table></main>
 <script>
 const D = __DATA__, rows = D.rows, $ = id => document.getElementById(id), V = $('v'), body = document.querySelector('tbody');
-let mode = 'rough', cur = 0, stop = null, render = null, rate = 1, dragging = 0;
+let mode = 'rough', cur = 0, stop = null, render = null, rate = 1, dragging = 0, hop = null;
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
 const sec = t => t.toFixed(1);
 V.volume = +(store('volume') ?? 1); V.muted = store('muted') === '1';
@@ -51,11 +51,11 @@ function source(src, t, play) {
 const file = () => mode === 'render' ? '/renders/' + encodeURIComponent(render.file) + '?v=' + render.mtime : '/rough_cut.mp4?v=' + D.built;
 function playRow(i, on, play = true) {
   const r = rows[i];
-  mark(i);
+  hop = null; mark(i);
   if (mode === 'raw') { stop = null; label('clip ' + r.clip + ' from ' + r.in + ' s'); source('/clip/' + encodeURIComponent(r.clip), r.in, play); return; }
   stop = on ? null : r.b; label('#' + r.n + ' · ' + r.clip); source(file(), r.a + .01, play);
 }
-function playRaw(clip, a, b, text) { V.pause(); setMode('raw'); stop = b; label(text); source('/clip/' + encodeURIComponent(clip), a, true); }
+function playRaw(clip, a, b, text) { V.pause(); hop = null; setMode('raw'); stop = b; label(text); source('/clip/' + encodeURIComponent(clip), a, true); }
 function setMode(m) {
   mode = m;
   [['mRough', 'rough'], ['mRaw', 'raw'], ['mRender', 'render']].forEach(([id, k]) => $(id).classList.toggle('sel', k === m));
@@ -68,6 +68,7 @@ $('on').onchange = () => { stop = $('on').checked || mode === 'raw' ? null : row
 function tick() {
   requestAnimationFrame(tick);
   if (V.seeking || !V.readyState) return;
+  if (hop && !V.paused && V.currentTime >= hop[0] - .02 && V.currentTime < hop[1]) { V.currentTime = hop[1]; hop = null; return; }
   if (stop !== null && !V.paused && V.currentTime >= stop - .02) { V.pause(); return; }
   if (mode === 'raw') return;
   const i = rows.findIndex(r => V.currentTime < r.b);
@@ -91,9 +92,11 @@ rows.forEach((r, i) => {
   add(acts, 'Raw', 'The original clip from this second', () => { setMode('raw'); playRow(i); });
   tr.cells[3].append(acts);
   tr.cells[8].prepend(...r.asks.map(q => { const s = document.createElement('span'); s.className = 'ask'; s.textContent = '❓ ' + q; return s; }));
-  r.pauses.forEach(([clip, a, b]) => {
+  r.left.forEach(([clip, a, b, kind]) => {                // still in the reel: the user listens and decides
+    const spot = a.toFixed(2) + '–' + b.toFixed(2);
     if (tr.cells[8].textContent) tr.cells[8].append('\n');
-    add(tr.cells[8], '✂ pause ' + (b - a).toFixed(2) + ' s', 'Plays the original with the pause that was cut out', () => { mark(i); playRaw(clip, Math.max(0, a - 1.2), b + 1.2, 'original with the pause ' + a.toFixed(2) + '–' + b.toFixed(2) + ' s'); });
+    add(tr.cells[8], (kind === 'yyy' ? 'yyy? ' : 'pause ') + spot, 'Plays exactly this spot, nothing else', () => { mark(i); playRaw(clip, a, b, spot + ' s'); });
+    add(tr.cells[8], '✂', 'How it sounds when cut: 2 s before and 2 s after', () => { mark(i); playRaw(clip, Math.max(0, a - 2), b + 2, 'cut ' + spot + ' s'); hop = [a, b]; });
   });
   tr.onclick = () => { if (!getSelection().toString()) playRow(i, $('on').checked); };
 });

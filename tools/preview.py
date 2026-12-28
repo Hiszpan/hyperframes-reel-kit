@@ -174,8 +174,6 @@ def table(spec, tmap, shots, groups, notes, total):
     sounds += [(at(t["start"]), os.path.basename(t["sfx"])) for t in titles if t.get("sfx")]
     broll, segs = {b["id"]: b for b in spec.get("broll", [])}, {s["id"]: s for s in spec["segments"]}
     words = [w for g in groups for w in g]
-    gaps = [(p["end"], q["clip"], round(p["in"] + p["end"] - p["start"], 2), q["in"])
-            for p, q in zip(tmap["pieces"], tmap["pieces"][1:]) if p["seg"] == q["seg"] and p["clip"]]
     open_ = questions(spec, tmap, notes, titles, stickers, extras, total)
     crops, rows = {s["id"]: s["crop"] for s in tmap["shots"]}, []
     for n, (sid, clip, a, b, ms) in enumerate(shots, 1):
@@ -192,8 +190,8 @@ def table(spec, tmap, shots, groups, notes, total):
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
                               + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
-            # pauses removed at the end of this row: [clip, from, to] in source seconds
-            "pauses": [[c, p0, p1] for t, c, p0, p1 in gaps if a < t - .001 <= b]})
+            # sounds without a word and pauses that are still in this row: [clip, from, to, kind] in source seconds
+            "left": [[q["clip"], q["from"], q["to"], q["kind"]] for q in tmap["left"] if here(q["at"])]})
     return rows
 
 

@@ -20,6 +20,7 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
     {"id": "D", "clip": "0505", "in": 12.1, "out": 18.65,
      "keep": [[18.2, 18.65]],                                 # never cut here (punchline hold)
      "cut_pauses": true,                                      # default
+     "cut": [[14.1, 14.5]],                                   # take this out too, e.g. an "umm" from the Notes column
      "gain_db": 0,                                            # level of this segment against the others
      "words": [["Hello", 12.2, 12.6]]}                        # optional: replaces Whisper for this segment
   ],
@@ -52,6 +53,8 @@ speaks between the old and the new place. The voice, its cuts and every edge und
 Pause removal: silences of at least "min" seconds are cut, leaving "after" seconds of breath after
 the last word and "before" seconds before the next. A pause is left in if cutting it would create a
 shot shorter than "min_shot". In noisy recordings pauses may not be detected: check the report.
+What stays between the words is listed as well: "yyy?" = a sound without a word (an umm, a laugh or noise), "pause left" =
+a silence kept by "keep" or because a shot would get too short. Nothing of it is cut until "cut" says so.
 Every cut pause and every shot longer than 3 s (propose b-roll or a jump cut) is reported.
 
 --dry-run: analyse the pauses and print the reel times (segments, shots, cut pauses, caption groups
@@ -119,6 +122,7 @@ def grade_for(spec):
     return g
 
 
+MIN_YYY, WORD_EDGE = 0.25, 0.1             # a sound without a word: at least this long, this far from the words
 PAUSES = {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8}
 # Proxies (CLAUDE.md › Technical): a strong grade shows crf-17 macroblocks on flat areas (sky, canvas,
 # walls), so crf 10 + film tune + aq-mode 3, Lanczos with error-diffusion dither from 10-bit sources.
@@ -128,6 +132,7 @@ PROXY_X264 = ["-c:v", "libx264", "-preset", "slow", "-crf", "10", "-tune", "film
               "-g", "15", "-keyint_min", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 HOOK_ZOOM = 1.1                           # frame.md › hook-zoom: no face zoom under it
 BEAT_MAX, MIN_BEAT_SHOT = 0.25, 1.2          # CLAUDE.md › Editing: cuts on the beat
+LEFT = {"yyy": "yyy?", "pause": "pause left"}
 LONG_SHOT = 3.0                           # CLAUDE.md › Editing: a cut every 1.5-3 s
 
 
@@ -158,14 +163,27 @@ def runs(mask):
         i = j
 
 
-def split_pauses(path, seg, cfg, notes, removed):
-    """Source pieces [(in, out)] of a segment with its pauses removed."""
+def loud(db):
+    """True for every 10 ms with speech or another sound."""
+    return db > max(np.percentile(db, 80) - 20, np.percentile(db, 5) + 8)
+
+
+def split_segment(path, seg, cfg, notes, removed, left):
+    """Source pieces [(in, out)] of a segment without its pauses and without its "cut" places."""
+    pieces = split_pauses(path, seg, cfg, notes, removed, left)
+    for c0, c1 in seg.get("cut", []):
+        pieces = [(x, y) for a, b in pieces for x, y in ([(a, min(b, c0)), (max(a, c1), b)] if c0 < b and c1 > a else [(a, b)])
+                  if y - x > 0.05]
+    return pieces
+
+
+def split_pauses(path, seg, cfg, notes, removed, left):
+    """Source pieces [(in, out)] of a segment with its pauses removed; pauses that stay go to left."""
     a, b = seg["in"], seg["out"]
     if not seg.get("cut_pauses", True):
         return [(a, b)]
     db = envelope(path, a, b)
-    thr = max(np.percentile(db, 80) - 20, np.percentile(db, 5) + 8)
-    on = db > thr
+    on = loud(db)
     for i, j, v in list(runs(on)):
         if v and j - i < 6:                      # ignore clicks under 60 ms
             on[i:j] = False
@@ -179,7 +197,10 @@ def split_pauses(path, seg, cfg, notes, removed):
         s, e = a + i / 100, a + j / 100
         cut_a = a if i == 0 else s + cfg["after"]
         cut_b = b if j >= len(on) else e - cfg["before"]
-        if cut_b - cut_a < 0.1 or any(cut_a < k1 and cut_b > k0 for k0, k1 in keep):
+        if cut_b - cut_a < 0.1:
+            continue
+        if any(cut_a < k1 and cut_b > k0 for k0, k1 in keep):
+            left.append((seg["id"], cut_a, cut_b))
             continue
         if i == 0:                               # leading silence
             start = cut_b
@@ -188,6 +209,7 @@ def split_pauses(path, seg, cfg, notes, removed):
             b = cut_a
             continue
         if cut_a - start < cfg["min_shot"] or b - cut_b < cfg["min_shot"]:
+            left.append((seg["id"], cut_a, cut_b))
             notes.append(f"{seg['id']}: pause {s:.2f}-{e:.2f} kept (shot would be < {cfg['min_shot']} s)")
             continue
         pieces.append((round(start, 3), round(cut_a, 3)))
@@ -206,28 +228,59 @@ def fix_word(fix, text):
     return lead + fix[core] + tail if core in fix else text
 
 
+def spoken(spec, seg, cache={}):
+    """[[word, start, end]] around a segment in source seconds, or None without a transcript."""
+    if seg.get("words") is not None:
+        return seg["words"]
+    path = spec.get("transcripts", {}).get(seg["clip"])
+    if path and path not in cache:
+        with open(path, encoding="utf8") as fh:
+            cache[path] = [[w["word"].strip(), w["start"], w["end"]]
+                           for s in json.load(fh)["segments"] for w in s.get("words", [])]
+        if not cache[path]:
+            raise SystemExit(f"{path} has no word timestamps (whisper --word_timestamps True)")
+    return cache.get(path)
+
+
+def leftovers(spec, tmap, left):
+    """[{clip, from, to, kind, at}] - what is still in the reel between the words: "yyy" (sound without a word), "pause".
+
+    from / to are source seconds, at is the reel second."""
+    segs, out = {s["id"]: s for s in spec["segments"]}, []
+    for sid, seg in segs.items():
+        words = spoken(spec, seg) if "clip" in seg else None
+        if words is None:
+            continue
+        on = loud(envelope(spec["clips"][seg["clip"]], seg["in"], seg["out"]))
+        for p in (p for p in tmap["pieces"] if p["seg"] == sid):
+            a, b = p["in"], p["in"] + p["end"] - p["start"]
+            inside = sorted((w[1], w[2]) for w in words if w[2] > a and w[1] < b)
+            for (_, w0), (w1, _) in zip([(a, a)] + inside, inside + [(b, b)]):
+                lo, hi = w0 + (WORD_EDGE if w0 > a else 0), w1 - (WORD_EDGE if w1 < b else 0)
+                if hi - lo < MIN_YYY:
+                    continue
+                k = int((lo - seg["in"]) * 100)
+                out += [(p, lo + i / 100, lo + j / 100, "yyy") for i, j, v in runs(on[k:int((hi - seg["in"]) * 100)])
+                        if v and (j - i) / 100 >= MIN_YYY]
+            out += [(p, x, y, "pause") for s, x, y in left if s == sid and a <= x < b]
+    return sorted(({"clip": p["clip"], "from": round(x, 2), "to": round(y, 2), "kind": kind,
+                    "at": round(p["start"] + x - p["in"], 2)} for p, x, y, kind in out), key=lambda q: q["at"])
+
+
 def captions(spec, tmap, quiet=False):
     """Groups of max 3 words in reel time, broken at punctuation, cuts of 0.5 s and segment edges."""
     fix = spec.get("fix", {})
-    cache, groups = {}, []
+    groups = []
     for seg in spec["segments"]:
         if "silence" in seg:
             continue
-        words = seg.get("words")
+        words = spoken(spec, seg)
         if words is None:
-            path = spec.get("transcripts", {}).get(seg["clip"])
-            if not path and quiet:
-                continue
-            if not path:
+            if not quiet:
                 print(f"! {seg['id']}: no transcript for clip {seg['clip']} - no captions")
-                continue
-            if path not in cache:
-                with open(path, encoding="utf8") as fh:
-                    cache[path] = [[w["word"].strip(), w["start"], w["end"]]
-                                   for s in json.load(fh)["segments"] for w in s.get("words", [])]
-                if not cache[path]:
-                    raise SystemExit(f"{path} has no word timestamps (whisper --word_timestamps True)")
-            words = [w for w in cache[path] if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
+            continue
+        if seg.get("words") is None:
+            words = [w for w in words if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
         cur = []
         for text, s, e in words:
             text = fix_word(fix, text)
@@ -386,7 +439,7 @@ def plan(spec):
 
     shots = [(id, clip, reel start, reel end, source second)] in reel order."""
     cfg = {**PAUSES, **spec.get("pauses", {})}
-    clips, notes, removed = spec["clips"], [], []
+    clips, notes, removed, left = spec["clips"], [], [], []
 
     # pieces on the reel timeline
     tmap, t = {"segments": {}, "pieces": []}, 0.0
@@ -396,12 +449,13 @@ def plan(spec):
             parts, clip = [(0.0, seg["silence"])], None
         else:
             clip = seg["clip"]
-            parts = split_pauses(clips[clip], seg, cfg, notes, removed)
+            parts = split_segment(clips[clip], seg, cfg, notes, removed, left)
         for a, b in parts:
             d = frame(b - a)
             tmap["pieces"].append({"seg": sid, "clip": clip, "in": a, "start": frame(t), "end": frame(t + d)})
             t = frame(t + d)
         tmap["segments"][sid] = {"start": frame(first), "end": t}
+    tmap["left"] = leftovers(spec, tmap, left)
     total = t
 
     # shots, then b-roll windows cut into them
@@ -468,6 +522,8 @@ def main(argv):
             print(f"  shot {sid:6s} {clip} @{ms:<7} {a:6.2f}-{b:6.2f}  {b - a:.2f} s" + closer_text(crops[sid]))
         for r in removed or ["no pauses cut"]:
             print("  pause", r)
+        for q in tmap["left"]:
+            print(f"  {LEFT[q['kind']]} {q['clip']} {q['from']:.2f}-{q['to']:.2f}, in the reel at {q['at']:.2f}")
         for m in tmap["beat"]:
             print("  on the beat:", m)
         for g in captions(spec, tmap):
@@ -548,6 +604,8 @@ def main(argv):
         print(f"  {sid}: {v['start']:.2f}-{v['end']:.2f}")
     for r in removed or ["no pauses cut"]:
         print("  pause", r)
+    for q in tmap["left"]:
+        print(f"  {LEFT[q['kind']]} {q['clip']} {q['from']:.2f}-{q['to']:.2f}, in the reel at {q['at']:.2f}")
     for m in tmap["beat"]:
         print("  on the beat:", m)
     for sid, crop in crops.items():
