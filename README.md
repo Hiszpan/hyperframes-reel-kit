@@ -24,7 +24,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `tools/place_extras.py` | Claude | Hook zoom + whoosh, punch zooms, zoom-outs, stills, extra sounds, music (measured volume, ducked under speech) |
 | `tools/tracks.py` | Claude | Finds where the main part of a music track begins; asks about one that builds up slowly |
 | `tools/build.py` | Claude | Rebuilds the whole reel in the right order, refreshes the preview and runs `check` |
-| `tools/preview.py`, `preview.html` | You and Claude | Preview page before any render: the storyboard table next to a player with the rough cut, the raw clips and the newest render; open questions in yellow in the Notes column; umms and pauses that are still in the reel can be played with and without them |
+| `tools/preview.py`, `preview.html` | You and Claude | Preview page before any render: the storyboard (the only detailed table, not repeated in the chat) next to a player with the rough cut, the raw clips and the newest render; open questions in yellow in the Notes column; umms and pauses that are still in the reel can be played with and without them |
 | `tools/sfx_level.py` | (library) | Same loudness for every pop-in sound effect |
 | `assets/audio/` | Claude | Your sound effects; names, required and optional ones in [assets/audio/README.md](assets/audio/README.md) |
 | `assets/fonts/` | Claude | Montserrat Black + Bold |
