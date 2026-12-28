@@ -18,7 +18,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#222}tbody tr.on{background:#3
 td:nth-child(4){position:relative;min-width:170px}
 .acts{display:flex;gap:2px;opacity:0;margin-top:4px}tr:hover .acts,.acts:focus-within{opacity:1}
 .acts button,button.small{font-size:12px;padding:2px 7px;margin:1px;white-space:nowrap}
-.dim{color:#999}
+.ask{display:block;color:#ffd60a;font-weight:600;margin-bottom:4px}
 @media (max-width:800px){body{display:block}aside{width:auto;max-width:none;height:62vh;z-index:2;background:#111;border:0;border-bottom:1px solid #333}th{position:static}}
 </style></head><body>
 <aside>
@@ -90,6 +90,7 @@ rows.forEach((r, i) => {
   add(acts, '▶▶ From here', '', () => { cut(); $('on').checked = true; playRow(i, true); });
   add(acts, 'Raw', 'The original clip from this second', () => { setMode('raw'); playRow(i); });
   tr.cells[3].append(acts);
+  tr.cells[8].prepend(...r.asks.map(q => { const s = document.createElement('span'); s.className = 'ask'; s.textContent = '❓ ' + q; return s; }));
   r.pauses.forEach(([clip, a, b]) => {
     if (tr.cells[8].textContent) tr.cells[8].append('\n');
     add(tr.cells[8], '✂ pause ' + (b - a).toFixed(2) + ' s', 'Plays the original with the pause that was cut out', () => { mark(i); playRaw(clip, Math.max(0, a - 1.2), b + 1.2, 'original with the pause ' + a.toFixed(2) + '–' + b.toFixed(2) + ' s'); });

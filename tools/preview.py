@@ -7,7 +7,8 @@
 
 Works from the first version of timeline.json. titles.json, stickers.json, sfx.json and extras.json are shown when
 they exist. Writes only to preview/. "description" and "note" on a segment or b-roll of timeline.json fill the columns
-Picture and Notes.
+Picture and Notes. Open questions stand first in Notes, in yellow: a face zoom that does not fit, music that builds up
+slowly, a sticker or a title on a face. They disappear when the JSON files answer them.
 
 Usage (from the HyperFrames project root):
   python -I tools/preview.py            # rebuild the page and the rough cut (after every change)
@@ -29,8 +30,12 @@ from urllib.parse import unquote, urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build_sfx  # noqa: E402
+import build_stickers  # noqa: E402
 import build_timeline  # noqa: E402
+import build_titles  # noqa: E402
+import faces  # noqa: E402
 import timeline_map  # noqa: E402
+import tracks  # noqa: E402
 
 PORT, SIZE, FPS = 8780, (540, 960), build_timeline.FPS
 OUT, CACHE = "preview", "preview/cache"
@@ -119,7 +124,34 @@ def short(name):
     return re.sub(r"^sfx-|\.\w{3,4}$", "", name)
 
 
-def table(spec, tmap, shots, groups, notes):
+def questions(spec, tmap, notes, titles, stickers, extras, total):
+    """[(reel second, text)] - what the user still has to decide."""
+    out, start = [], {s["id"]: s["start"] for s in tmap["shots"]}
+    for x in notes:
+        m = re.match(r"ASK about clip .+?, shots (.+?): (.+?) when zoomed in", x)
+        out += [(start[sid], f"Stays wide: {m[2]} when zoomed in. Zoom in anyway?") for sid in m[1].split(", ")] if m else []
+    for p in tracks.parts(extras, tmap, total):
+        m = re.search(r"builds up for (\d+) s, suggest \"start_at\": ([\d.]+)", p["ask"] or "")
+        if m:
+            out.append((p["start"] + (tracks.XFADE / 2 if p["i"] else 0),
+                        f"Music {os.path.splitext(os.path.basename(p['src']))[0]} builds up for {m[1]} s. Start it from second {m[2]}?"))
+    if not faces.available():
+        return out
+    build_stickers.place(stickers, tmap["cuts"], tmap)
+    for s in stickers:
+        way = build_stickers.on_face(s, tmap["shots"], spec["clips"])
+        if way:
+            out.append((s["start"], f"Sticker {s.get('id', short(os.path.basename(s['src'])))} covers a face. Move it? ({way})"))
+    if titles and os.path.exists(build_titles.FONT):
+        looks, times = build_titles.measure(titles), build_titles.when(titles, tmap["cuts"], tmap, total)
+        for t, (tid, look) in zip(titles, looks.items()):
+            way = build_titles.on_face(t, look, *times[tid], tmap["shots"], spec["clips"])
+            if way:
+                out.append((times[tid][0], f"Title “{' '.join(t['lines'])}” covers a face. Change it? ({way})"))
+    return out
+
+
+def table(spec, tmap, shots, groups, notes, total):
     at = lambda v: timeline_map.resolve(v, tmap)
     titles = read("titles.json", {"titles": []})["titles"]
     stickers = read("stickers.json", {"stickers": []})["stickers"]
@@ -144,6 +176,7 @@ def table(spec, tmap, shots, groups, notes):
     words = [w for g in groups for w in g]
     gaps = [(p["end"], q["clip"], round(p["in"] + p["end"] - p["start"], 2), q["in"])
             for p, q in zip(tmap["pieces"], tmap["pieces"][1:]) if p["seg"] == q["seg"] and p["clip"]]
+    open_ = questions(spec, tmap, notes, titles, stickers, extras, total)
     crops, rows = {s["id"]: s["crop"] for s in tmap["shots"]}, []
     for n, (sid, clip, a, b, ms) in enumerate(shots, 1):
         here = lambda t: a - .001 <= t < b - .001
@@ -151,15 +184,13 @@ def table(spec, tmap, shots, groups, notes):
         owner = broll.get(sid) or segs[seg]
         rows.append({
             "n": n, "id": sid, "a": a, "b": b, "clip": clip, "in": round(ms, 2), "out": round(ms + b - a, 2),
-            "broll": sid in broll,
+            "broll": sid in broll, "asks": [q for t, q in open_ if here(t)],
             "picture": owner.get("description", ""), "words": " ".join(w[0] for w in words if here(w[1])),
             "title": "\n".join(" ".join(t["lines"]) for t in titles if here(at(t["start"]))),
             "sticker": "\n".join(os.path.splitext(os.path.basename(s["src"]))[0] for s in stickers if here(at(s["start"]))),
             "sfx": "\n".join(f"{short(k)} @{t:.2f}" for t, k in sorted(sounds) if here(t)),
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
                               + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
-                              + ["stays wide: " + x.split(": ", 1)[1].split(" when")[0] for x in notes
-                                 if x.startswith(f"ASK about clip {clip}, ") and sid in re.split(r", |shots |:", x)]
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
             # pauses removed at the end of this row: [clip, from, to] in source seconds
             "pauses": [[c, p0, p1] for t, c, p0, p1 in gaps if a < t - .001 <= b]})
@@ -174,7 +205,7 @@ def main(argv):
     if missing:
         sys.exit("clips not found: " + ", ".join(missing))
     tmap, shots, notes, _removed, total = build_timeline.plan(spec)
-    rows = table(spec, tmap, shots, build_timeline.captions(spec, tmap), notes)
+    rows = table(spec, tmap, shots, build_timeline.captions(spec, tmap), notes, total)
     rough_cut(spec, tmap, shots, total)
     data = {"rows": rows, "total": total, "built": time.time(), "clips": spec["clips"]}
     with open(DATA, "w", encoding="utf8") as fh:
