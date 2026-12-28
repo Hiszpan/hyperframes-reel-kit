@@ -18,6 +18,8 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
   | `assets/pictures/` | stickers, emoji, icons, SVGs, freeze frames                   |
   | `assets/fonts/`    | from the kit                                                  |
 
+  `analyze.py` writes to `analysis/` and `transcripts/`; `built_parts.json` and `cache/` belong to the tools.
+
 - Kit sounds (silence trimmed, in `assets/audio/`): `sfx-pop-1.wav`, `sfx-pop-2.wav` (stickers), `sfx-cash-register.wav` (money), `sfx-danger.wav` (warning). Use them for new stickers unless the prompt names other files.
 - Kit moment sounds (in `assets/audio/`, placed by `tools/build_sfx.py`, `› Audio`): `sfx-woosh-2.wav` (scene cut), `sfx-cinematic-trailer-impact.wav` (main reveal), `sfx-shock-woman.wav` ("wow" after a reveal), `sfx-record-scratch.wav` (contradiction, twist). `sfx-woosh.wav` is the alternative whoosh.
 - Kit extra sounds (placed by `tools/place_extras.py`, `extras.json › sounds`): `sfx-free-woosh.wav` (hook), `sfx-camera-capture.wav`, `sfx-clock-ticking.wav`, `sfx-rewind.wav`, `sfx-sword-cut.wav`, `sfx-laugh.wav` (mischievous), `sfx-choir.wav` (angels), `sfx-yawn.wav`. Propose them in the storyboard where they fit.
@@ -28,8 +30,8 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
 
 ## Workflow
 
-1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Proofread the transcript (`› Captions`). Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
-   - Run `python -I tools/tracks.py ../references/audio/<music>` for every track the reel may use and ask about each `! ASK` line (`› Audio`).
+1. Take inventory of the material: `python -I tools/analyze.py [--language pl]` in `reel/` lists the clips, makes a contact sheet of each (a picture every 2 s) and transcribes the speech with word times. Look at every sheet and read all speech; for a moment that decides about the hook or a cut, look at more frames of it. Run it again after new clips come: only they are processed. Proofread the transcript (`› Captions`). Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
+   - It also lists the music: ask about each `! ASK` line of a track the reel may use (`› Audio`).
    - Ask before editing: **hook with zoom-out and whoosh, or without?** Default: with (`frame.md › hook-zoom`).
 2. **Storyboard on the preview page**, the only detailed table (time · exact words · what's on screen · title · sticker · SFX). **No render until approved.**
    - In the chat only: the link, the course of the reel in words, differences from the prompt, your proposals and the open questions. Paste the table there only when the user asks (e.g. no computer at hand).
@@ -48,6 +50,7 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
 
 | Step                                             | Command                                                                                                                                       |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inventory: clips, contact sheets, speech, music  | `python -I tools/analyze.py --language pl` (one clip with another model: `--words 0571 --model medium`)                                        |
 | Cut: proxies, shots, voice, colour, `words.json` | `python -I tools/build_timeline.py timeline.json` (storyboard: `--dry-run`)                                                                   |
 | Captions                                         | `python -I tools/build_captions.py words.json compositions/captions.html`                                                                     |
 | Title emoji                                      | `python -I tools/fetch_emoji.py 1f347 🇬🇪` → `assets/pictures/emoji-<code>.svg`                                                                |
@@ -165,7 +168,7 @@ Fixed brand auto-enhance, the same on all shots and freeze frames (a freeze fram
 - **Proofread the transcript before the storyboard**, without being asked:
   1. Read all speech sentence by sentence and compare it with the picture, the place and the topic.
   2. Fix obvious errors: spelling, punctuation, place names, brands, words that make no sense. Check proper names online.
-  3. An odd word: transcribe that clip again with another Whisper model and compare.
+  3. An odd word: transcribe that clip again with another Whisper model (`analyze.py --words <clip> --model medium`) and compare.
   4. Keep slang, jokes and the user's way of speaking. Add nothing that was not said.
   5. Unsure: don't guess. List the clip, the second, what you hear and a suggestion among the open questions.
 - Corrections go into `"fix"` in `timeline.json`, never into the generated files. At the top it changes the word in the whole reel: only for a word that is wrong everywhere (a misheard name). A real word in the wrong form goes into `"fix"` of its segment.

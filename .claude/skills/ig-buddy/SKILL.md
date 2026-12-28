@@ -30,7 +30,7 @@ Always ask about the hook, music and color before the script, together with ever
 ## PROCESS
 
 ### Stage 0: footage inventory
-Take the inventory as in `CLAUDE.md > Workflow`, step 1: look at frames of every clip and read all speech. Make a table: File | Length | What is visible, who says what | Rating (strong / ordinary / bin). Under it: what is missing.
+Run `python -I tools/analyze.py` (`CLAUDE.md > Workflow`, step 1), look at every contact sheet in `analysis/sheets` and read all speech. Make a table: File | Length | What is visible, who says what | Rating (strong / ordinary / bin). Under it: what is missing.
 - Don't describe what you have not seen or heard.
 - Mark wide (16:9) clips: only a third of their width is shown.
 

@@ -8,6 +8,7 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 | `frame.md` | HyperFrames, automatically from the project directory | Brand: colours, typography, zones, layers and hosts, components, sticker presets |
 | `NEW-REEL-PROMPT.md` | You | Prompt template, starts with `/ig-buddy`: reel content only (hook, script, stickers, cuts, music) |
 | `.claude/skills/ig-buddy` | Claude | Director: concepts, hooks, script, publishing package. Copy the hidden `.claude` folder too |
+| `tools/analyze.py` | Claude | Inventory of a new reel: clip list, contact sheets, speech with word times, where the music starts |
 | `tools/build_timeline.py` | Claude | The cut from one JSON: proxies (wide clips cropped to 9:16 around the face), shots, pause removal, face zooms on jump cuts, b-roll cuts on the beat where nobody speaks, voice loudness, colour (brand grade, opt-in `"looks"`: vivid, skin-protect; raw `"grade"` override), caption timings |
 | `tools/beats.py` | (library) | Beat times of a music track |
 | `tools/faces.py`, `faces.ps1` | (library) | Where the faces are (detector built into Windows), and a closer framing that keeps them whole |
@@ -35,4 +36,4 @@ Intended setup: the contents of this folder go into your reels folder, e.g. `Ree
 **Preview page:** `python -I tools/preview.py`, then `python -I tools/preview.py --serve` in `reel/` and open http://localhost:8780. Rough cut = raw clips joined in seconds (no captions, titles, stickers, music or colour). Raw clip = the original file. Last render = the newest file in `renders/`, found by itself. One reel at a time.
 
 New reel: `Reels/<reel>/references/{video,audio,pictures}` → Claude Code session in `<reel>` → paste the prompt.
-Requirements: Python 3 + Pillow + numpy, ffmpeg, Node. Face zooms also need Windows; elsewhere they are skipped with a note.
+Requirements: Python 3 + Pillow + numpy + openai-whisper, ffmpeg, Node. An NVIDIA card makes the transcription much faster. Face zooms also need Windows; elsewhere they are skipped with a note.
