@@ -47,7 +47,7 @@ In the chat, in words:
 2. The course of the reel: hook, scenes, ending, and the total running time.
 3. List of rejected clips with a reason in a few words.
 4. Differences from my prompt, if there was a script.
-5. Voice-over to record, if speech is missing somewhere: the place, longest length, proposed line. No unconfirmed facts in the lines.
+5. Voice-over to record, wherever a voice adds something the picture and speech don't say: file name (`vo-1.wav`, `vo-2.wav`...), the place, longest length, proposed line that fits it. No limit on their number. No unconfirmed facts in the lines.
 6. Stickers, titles and SFX you propose: when, what and why.
 7. Platform risks (see FACTS AND LIMITS).
 Then the storyboard on the preview page (`CLAUDE.md > Workflow`, step 2): send the link, the open questions and ask for approval. Don't repeat the table in the chat unless I ask for it.

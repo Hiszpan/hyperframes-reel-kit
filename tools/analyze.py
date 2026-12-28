@@ -3,7 +3,8 @@
 Writes, relative to the HyperFrames project root:
   analysis/clips.json            name, path, length, size, frame rate, date of every clip
   analysis/sheets/<clip>.jpg     contact sheet: a picture about every 2 s, with its second
-  transcripts/<clip>.json        speech with word times (Whisper format, for "transcripts" in timeline.json)
+  transcripts/<clip>.json        speech with word times (Whisper format, for "transcripts" in timeline.json),
+                                 also of every recorded voice-over references/audio/vo-*.wav
 and prints a table of clips and where each music track starts. Finished parts are skipped, so run it again after
 adding a clip. A clip is called by the last four digits of its file name (DJI_..._0571_D.MP4 -> 0571), otherwise by the
 whole name.
@@ -104,6 +105,10 @@ def hear(jobs, language, model=MODEL):
         print(f"  heard {os.path.basename(out)}", flush=True)
 
 
+def is_voice(path):
+    return bool(re.match(r"vo-\w+\.\w+$", os.path.basename(path)))
+
+
 def text_of(clip):
     path = f"transcripts/{clip}.json"
     if not os.path.exists(path):
@@ -148,16 +153,23 @@ def main():
             json.dump(clips, fh, ensure_ascii=False, indent=1)
         list(ex.map(sheet, clips))
     print(f"{len(clips)} clips, {sum(c['seconds'] for c in clips):.0f} s, contact sheets in analysis/sheets", flush=True)
-    hear([(c["path"], f"transcripts/{c['clip']}.json") for c in clips
-          if c["audio"] and not os.path.exists(f"transcripts/{c['clip']}.json")], a.language, a.model)
+    sounds = sorted(f.replace(os.sep, "/") for f in glob.glob(f"{ref}/audio/*") if f.lower().endswith(AUDIO))
+    voices = [(f, os.path.splitext(os.path.basename(f))[0]) for f in sounds if is_voice(f)]
+    jobs = [(c["path"], f"transcripts/{c['clip']}.json") for c in clips if c["audio"]]
+    jobs += [(f, f"transcripts/{name}.json") for f, name in voices]
+    # a voice-over recorded again under the same name is heard again
+    hear([(f, out) for f, out in jobs if not os.path.exists(out) or
+          is_voice(f) and os.path.getmtime(f) > os.path.getmtime(out)], a.language, a.model)
 
     print("\nclip | date | length | size | speech")
     for c in clips:
         wide = " wide" if c["size"][0] > c["size"][1] else ""
         print(f"{c['clip']} | {c['date']} | {c['seconds']} s | {c['size'][0]}x{c['size'][1]}{wide} {c['fps']} fps | "
               f"{text_of(c['clip']) or '-'}")
+    for f, name in voices:
+        print(f"{name} | voice-over | {text_of(name) or '-'}")
     print("\nmusic and sounds:")
-    for f in sorted(f.replace(os.sep, "/") for f in glob.glob(f"{ref}/audio/*") if f.lower().endswith(AUDIO)):
+    for f in [f for f in sounds if not is_voice(f)]:
         long = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f],
                                     capture_output=True, text=True, check=True).stdout)
         if long < SHORT:

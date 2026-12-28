@@ -17,6 +17,8 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   "segments": [
     {"id": "A", "clip": "0498", "in": 6.20, "out": 9.14},
     {"id": "S", "silence": 3.6},                              # picture comes from b-roll
+    {"id": "V", "voiceover": "../references/audio/vo-1.wav",  # recorded voice, picture comes from b-roll
+     "seconds": 4.0},                                         # holds the place until the file is recorded
     {"id": "D", "clip": "0505", "in": 12.1, "out": 18.65,
      "keep": [[18.2, 18.65]],                                 # never cut here (punchline hold)
      "cut_pauses": true,                                      # default
@@ -52,6 +54,12 @@ stay whole gets no zoom and its clip a "! ASK" line; when the user wants it anyw
 Wide clips: a 16:9 clip is never stretched. Its 9:16 part is shown, around the face seen in the shots that use it, or
 the middle without a face. "frame" sets the place by hand (0 = left edge, 1 = right). One place per clip: a shot where the
 face leaves it is reported.
+
+Voice-over: the recording is a segment like any other. Silence and clicks at both ends are cut, pauses are removed, its
+loudness is matched to the speech from the camera, the music goes down under it and it gets captions from
+"transcripts": {"vo-1": "transcripts/vo-1.json"} (tools/analyze.py makes it). "in"/"out", "keep", "cut", "fix", "words",
+"gain_db" and anchors ("V@1.2" = second 1.2 of the recording) work as for a clip. Cover it with b-roll: "from": "V.start",
+"to": "V.end".
 
 Beat: a b-roll edge moves by up to 0.25 s onto the nearest beat of the music in extras.json, but only where nobody
 speaks between the old and the new place. The voice, its cuts and every edge under speech stay where they are.
@@ -174,6 +182,52 @@ def loud(db):
     return db > max(np.percentile(db, 80) - 20, np.percentile(db, 5) + 8)
 
 
+def voice_name(seg):
+    """Name of the sound of a segment: its clip, or the file name of its voice-over; None for silence."""
+    if "voiceover" in seg:
+        return os.path.splitext(os.path.basename(seg["voiceover"]))[0]
+    return seg.get("clip")
+
+
+def sources(spec):
+    """{name: path} of everything that can be played: clips and recorded voice-overs."""
+    return {**spec["clips"], **{voice_name(s): s["voiceover"] for s in spec["segments"]
+                                if "voiceover" in s and os.path.exists(s["voiceover"])}}
+
+
+def speech_ends(path):
+    """(in, out) of a recording without silence and mouse clicks at its ends: a click is loud, but it does not last."""
+    db = envelope(path, 0, clip_len(path))
+    on = (db > np.percentile(db, 95) - 28).astype(float)
+    lasting = np.flatnonzero((np.convolve(on, np.ones(20) / 20, "same") > .6) & (on > 0))
+    if not len(lasting):
+        return 0.0, round(clip_len(path), 2)
+    return round(max(0.0, lasting[0] / 100 - .1), 2), round(min(clip_len(path), lasting[-1] / 100 + .22), 2)
+
+
+def loudness(path, a, b):
+    """Integrated loudness of a..b, or None when there is too little sound."""
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", str(a), "-t", str(b - a), "-i", path, "-vn", "-af",
+                          "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", out)
+    return float(found[-1]) if found and float(found[-1]) > -60 else None
+
+
+def gains(spec):
+    """{segment: dB}: "gain_db", and for a voice-over also what makes it as loud as the speech from the camera."""
+    out, files = {s["id"]: s.get("gain_db", 0) for s in spec["segments"]}, sources(spec)
+    voices = [s for s in spec["segments"] if "voiceover" in s and "silence" not in s]
+    if not voices:
+        return out
+    level = {s["id"]: loudness(files[voice_name(s)], s["in"], s["out"]) for s in spec["segments"] if "silence" not in s}
+    camera = [level[s["id"]] + out[s["id"]] for s in spec["segments"] if "clip" in s and level.get(s["id"]) is not None]
+    known = camera or [level[s["id"]] for s in voices if level[s["id"]] is not None]
+    for s in voices:
+        if known and level[s["id"]] is not None:
+            out[s["id"]] = round(out[s["id"]] + float(np.median(known)) - level[s["id"]], 1)
+    return out
+
+
 def split_segment(path, seg, cfg, notes, removed, left):
     """Source pieces [(in, out)] of a segment without its pauses and without its "cut" places."""
     pieces = split_pauses(path, seg, cfg, notes, removed, left)
@@ -238,7 +292,7 @@ def spoken(spec, seg, cache={}):
     """[[word, start, end]] around a segment in source seconds, or None without a transcript."""
     if seg.get("words") is not None:
         return seg["words"]
-    path = spec.get("transcripts", {}).get(seg["clip"])
+    path = spec.get("transcripts", {}).get(voice_name(seg))
     if path and path not in cache:
         with open(path, encoding="utf8") as fh:
             cache[path] = [[w["word"].strip(), w["start"], w["end"]]
@@ -254,10 +308,10 @@ def leftovers(spec, tmap, left):
     from / to are source seconds, at is the reel second."""
     segs, out = {s["id"]: s for s in spec["segments"]}, []
     for sid, seg in segs.items():
-        words = spoken(spec, seg) if "clip" in seg else None
+        words = spoken(spec, seg) if "silence" not in seg else None
         if words is None:
             continue
-        on = loud(envelope(spec["clips"][seg["clip"]], seg["in"], seg["out"]))
+        on = loud(envelope(sources(spec)[voice_name(seg)], seg["in"], seg["out"]))
         for p in (p for p in tmap["pieces"] if p["seg"] == sid):
             a, b = p["in"], p["in"] + p["end"] - p["start"]
             inside = sorted((w[1], w[2]) for w in words if w[2] > a and w[1] < b)
@@ -269,7 +323,7 @@ def leftovers(spec, tmap, left):
                 out += [(p, lo + i / 100, lo + j / 100, "yyy") for i, j, v in runs(on[k:int((hi - seg["in"]) * 100)])
                         if v and (j - i) / 100 >= MIN_YYY]
             out += [(p, x, y, "pause") for s, x, y in left if s == sid and a <= x < b]
-    return sorted(({"clip": p["clip"], "from": round(x, 2), "to": round(y, 2), "kind": kind,
+    return sorted(({"clip": p["sound"], "from": round(x, 2), "to": round(y, 2), "kind": kind,
                     "at": round(p["start"] + x - p["in"], 2)} for p, x, y, kind in out), key=lambda q: q["at"])
 
 
@@ -283,9 +337,13 @@ def captions(spec, tmap, quiet=False):
         words = spoken(spec, seg)
         if words is None:
             if not quiet:
-                print(f"! {seg['id']}: no transcript for clip {seg['clip']} - no captions")
+                print(f"! {seg['id']}: no transcript for {voice_name(seg)} - no captions"
+                      + (", and the music does not go down under it" if "voiceover" in seg else ""))
             continue
         if seg.get("words") is None:
+            if "voiceover" in seg:                 # Whisper stretches the first word into the silence that was cut off
+                words = [[w[0], max(w[1], seg["in"]), min(w[2], seg["out"])] for w in words
+                         if w[2] > seg["in"] and w[1] < seg["out"]]
             words = [w for w in words if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
         cur = []
         for text, s, e in words:
@@ -358,7 +416,7 @@ def on_beat(spec, tmap, windows, total, moved):
         return
     talk = [(g[0][1] - 0.1, g[-1][2] + 0.15) for g in captions(spec, tmap, quiet=True)]
     known = {s["id"] for s in spec["segments"] if "silence" in s or "words" in s
-             or spec.get("transcripts", {}).get(s["clip"])}
+             or spec.get("transcripts", {}).get(voice_name(s))}
     talk += [(p["start"], p["end"]) for p in tmap["pieces"] if p["seg"] not in known]       # nobody knows: leave it
     edges = {}
     for w in windows:
@@ -452,14 +510,23 @@ def plan(spec):
     tmap, t = {"segments": {}, "pieces": []}, 0.0
     for seg in spec["segments"]:
         sid, first = seg["id"], t
-        if "silence" in seg:
-            parts, clip = [(0.0, seg["silence"])], None
+        if "voiceover" in seg and "silence" not in seg:
+            if os.path.exists(seg["voiceover"]):
+                a, b = speech_ends(seg["voiceover"])
+                seg.setdefault("in", a)
+                seg.setdefault("out", b)
+            else:
+                seg["silence"] = seg.get("seconds", 3.0)
+                notes.append(f"{sid}: voice-over {voice_name(seg)} is not recorded yet, {seg['silence']:.1f} s of silence "
+                             "holds its place")
+        clip, sound = seg.get("clip"), None if "silence" in seg else voice_name(seg)
+        if sound is None:
+            parts = [(0.0, seg["silence"])]
         else:
-            clip = seg["clip"]
-            parts = split_segment(clips[clip], seg, cfg, notes, removed, left)
+            parts = split_segment(sources(spec)[sound], seg, cfg, notes, removed, left)
         for a, b in parts:
             d = frame(b - a)
-            tmap["pieces"].append({"seg": sid, "clip": clip, "in": a, "start": frame(t), "end": frame(t + d)})
+            tmap["pieces"].append({"seg": sid, "clip": clip, "sound": sound, "in": a, "start": frame(t), "end": frame(t + d)})
             t = frame(t + d)
         tmap["segments"][sid] = {"start": frame(first), "end": t}
     tmap["left"] = leftovers(spec, tmap, left)
@@ -587,11 +654,11 @@ def main(argv):
     # voice track
     with tempfile.TemporaryDirectory() as tmp:
         inputs, chain = [], []
-        seg_gain = {s["id"]: s.get("gain_db", 0) for s in spec["segments"]}
+        seg_gain, files = gains(spec), sources(spec)
         for k, p in enumerate(tmap["pieces"]):
             d = round(p["end"] - p["start"], 4)
-            if p["clip"]:
-                inputs += ["-ss", str(p["in"]), "-t", str(d), "-i", clips[p["clip"]]]
+            if p["sound"]:
+                inputs += ["-ss", str(p["in"]), "-t", str(d), "-i", files[p["sound"]]]
             else:
                 inputs += ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=48000:cl=stereo"]
             chain.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{d},"

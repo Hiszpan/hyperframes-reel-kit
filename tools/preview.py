@@ -86,10 +86,10 @@ def rough_cut(spec, tmap, shots, total):
     with ThreadPoolExecutor(3) as ex:
         files = list(ex.map(picture, jobs))
     inputs, chain = [], []
-    gains = {s["id"]: s.get("gain_db", 0) for s in spec["segments"]}
+    gains, files_of = build_timeline.gains(spec), build_timeline.sources(spec)
     for k, p in enumerate(tmap["pieces"]):
         d = round(p["end"] - p["start"], 4)
-        inputs += ["-ss", str(p["in"]), "-t", str(d), "-i", clips[p["clip"]]] if p["clip"] else \
+        inputs += ["-ss", str(p["in"]), "-t", str(d), "-i", files_of[p["sound"]]] if p["sound"] else \
                   ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=48000:cl=stereo"]
         chain.append(f"[{k + 1}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{d},asetpts=PTS-STARTPTS,"
                      f"volume={gains[p['seg']]}dB,afade=t=in:d=0.015,afade=t=out:st={max(0, round(d - .02, 4))}:d=0.02[a{k}]")
@@ -131,6 +131,9 @@ def questions(spec, tmap, notes, titles, stickers, extras, total):
     for x in notes:
         m = re.match(r"ASK about clip .+?, shots (.+?): (.+?) when zoomed in", x)
         out += [(start[sid], f"Stays wide: {m[2]} when zoomed in. Zoom in anyway?") for sid in m[1].split(", ")] if m else []
+    for x in notes:
+        m = re.match(r"(\w+): voice-over (\S+) is not recorded yet", x)
+        out += [(tmap["segments"][m[1]]["start"], f"Voice-over {m[2]} is not recorded yet.")] if m else []
     for p in tracks.parts(extras, tmap, total):
         m = re.search(r"builds up for (\d+) s, suggest \"start_at\": ([\d.]+)", p["ask"] or "")
         if m:
@@ -189,6 +192,7 @@ def table(spec, tmap, shots, groups, notes, total):
             "sticker": "\n".join(os.path.splitext(os.path.basename(s["src"]))[0] for s in stickers if here(at(s["start"]))),
             "sfx": "\n".join(f"{short(k)} @{t:.2f}" for t, k in sorted(sounds) if here(t)),
             "note": "\n".join([owner.get("note", "")] * bool(owner.get("note"))
+                              + [f"voice-over {build_timeline.voice_name(segs[seg])}"] * ("voiceover" in segs[seg])
                               + [build_timeline.closer_text(crops[sid]).strip()] * bool(crops[sid])
                               + ["wide clip, only its 9:16 part is shown"] * bool(tmap["frames"][clip])
                               + [x.split(" - ")[-1] for x in notes if x.startswith(f"shot {sid} ")]),
@@ -207,7 +211,7 @@ def main(argv):
     tmap, shots, notes, _removed, total = build_timeline.plan(spec)
     rows = table(spec, tmap, shots, build_timeline.captions(spec, tmap), notes, total)
     rough_cut(spec, tmap, shots, total)
-    data = {"rows": rows, "total": total, "built": time.time(), "clips": spec["clips"]}
+    data = {"rows": rows, "total": total, "built": time.time(), "clips": build_timeline.sources(spec)}
     with open(DATA, "w", encoding="utf8") as fh:
         json.dump(data, fh, ensure_ascii=False)
     with open(os.path.join(HERE, "preview.html"), encoding="utf8") as fh:

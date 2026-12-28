@@ -30,6 +30,7 @@ MUSIC AND SFX
 - music: <file from audio/ (one for the whole reel) | two files and where they change | none>
 - (opt.) music starts at: <auto = the main part at once; Claude asks about a track that builds up slowly | second of the track>
 - <file from audio/>: <where, how loud>
+- (opt.) voice-over: <none | already recorded: audio/vo-1.wav at <words/shot> | Claude proposes lines to record>
 - (opt.) moment SFX: leave empty = Claude proposes them in the storyboard (whoosh on scene cuts, impact on the hook, shock after a reveal, record scratch on a twist). Or name them: <impact | shock | scratch | whoosh off> at <word/shot>
 
 EFFECTS (opt.)
