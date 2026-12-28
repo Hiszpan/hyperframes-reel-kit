@@ -42,6 +42,7 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
    - Every `!` shot longer than 3 s: propose b-roll or a jump cut. Every `!` title (more than 2 lines, a word wider than 918 px): ask — shorter text, another word, or a smaller `px` for that title.
    - If a time range from the prompt cuts a sentence or thought in half, ask in the storyboard: adjust the range (give the new times and added seconds) or ignore and keep the prompt's range.
 3. Build: write `timeline.json`, `titles.json`, `stickers.json`, `extras.json`, `sfx.json` → `python -I tools/build.py` (runs the tools in order, refreshes the preview page, runs `check`) → `--analyze` one shot per clip (`› Colour`) → `check` 0 errors → snapshots of changed spots → preview in Studio.
+   - After every build that changed the cut: `python -I tools/check_words.py`. It hears the finished voice again and compares it with the captions. A `!` line is a word lost or clipped at a cut: listen to that second against the clip. Really clipped: protect it with `keep`, or move `in`/`out`, and build again. Only heard differently: no change, but check the spelling of the caption.
    - Lint `timeline_track_too_dense` on `compositions/captions.html` / `stickers.html` is expected (generated files, one element per caption group or sticker): don't report it.
 4. Disputed points: report them with numbers, don't change anything without a decision.
 5. Render after approval: `npx hyperframes render -q delivery --video-frame-format png` (or `npm run render`). Then measure shot lengths and mix loudness. The preview page offers the new file by itself under “Last render”; a render older than the current files is marked there.
@@ -64,6 +65,7 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
 | Hook zoom, zooms, stills, extra sounds, music    | `python -I tools/place_extras.py extras.json index.html`                                                                                      |
 | All of the above in order + `check`              | `python -I tools/build.py`                                                                                                                    |
 | What the user changed in Studio since the last build | `python -I tools/guard.py`                                                                                                                      |
+| Did a cut swallow a word?                        | `python -I tools/check_words.py`                                                                                                              |
 | Preview page: table, rough cut, raw clips, render | `python -I tools/preview.py`, then `python -I tools/preview.py --serve`                                                                         |
 | Speed ramp (only on request)                     | `python -I tools/make_ramp.py references/video/x.MP4 assets/video/xramp.mp4 --src 2 --dur 2.4 --ramp-at 1.3 --ramp-len 0.9 --extra 6.8`       |
 
