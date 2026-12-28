@@ -28,7 +28,7 @@ Creative process (concept, hook, script, publishing package): the `ig-buddy` ski
 
 ## Workflow
 
-1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
+1. Take inventory of the material (`ffprobe`), Whisper transcription with word timings, preview frames. Proofread the transcript (`› Captions`). Check that the clip the reel ends on does not stop mid-word; if it does, say so before the storyboard.
    - Run `python -I tools/tracks.py ../references/audio/<music>` for every track the reel may use and ask about each `! ASK` line (`› Audio`).
    - Ask before editing: **hook with zoom-out and whoosh, or without?** Default: with (`frame.md › hook-zoom`).
 2. **Storyboard on the preview page**, the only detailed table (time · exact words · what's on screen · title · sticker · SFX). **No render until approved.**
@@ -162,5 +162,12 @@ Fixed brand auto-enhance, the same on all shots and freeze frames (a freeze fram
 
 ## Captions
 
-- Transcription: fix Whisper's spelling, keep slang. Reel timeline: `t = t_clip − data-media-start + data-start`.
+- **Proofread the transcript before the storyboard**, without being asked:
+  1. Read all speech sentence by sentence and compare it with the picture, the place and the topic.
+  2. Fix obvious errors: spelling, punctuation, place names, brands, words that make no sense. Check proper names online.
+  3. An odd word: transcribe that clip again with another Whisper model and compare.
+  4. Keep slang, jokes and the user's way of speaking. Add nothing that was not said.
+  5. Unsure: don't guess. List the clip, the second, what you hear and a suggestion among the open questions.
+- Corrections go into `"fix"` in `timeline.json`, never into the generated files. At the top it changes the word in the whole reel: only for a word that is wrong everywhere (a misheard name). A real word in the wrong form goes into `"fix"` of its segment.
+- Reel timeline: `t = t_clip − data-media-start + data-start`.
 - Groups of max 3 words → `tools/build_captions.py` (splits groups > 696 px, always centred). No captions on a freeze frame (`no_caption`).

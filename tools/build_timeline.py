@@ -26,7 +26,8 @@ Input JSON (paths relative to the HyperFrames project root; "in"/"out" are sourc
   ],
   "broll":       [{"id": "ruin", "clip": "0500", "from": "A.start", "to": 1.8, "in": 18.0}],
   "pauses":      {"min": 0.35, "before": 0.10, "after": 0.20, "min_shot": 0.8},   # all optional
-  "fix":         {"wrong": "right"},                          # transcript spelling, whole words
+  "fix":         {"wrong": "right"},                          # transcript spelling, whole words, in the whole reel;
+                                                              # the same key on a segment works in that segment only
   "no_caption":  [["S.start", "S.end"]],
   "face_zoom":   true,                                        # default; false = off, or {"force": [clips], "skip": [shots]}
   "frame":       {"0928": 0.36},                              # optional: middle of the 9:16 part of a wide clip (0-1)
@@ -288,7 +289,7 @@ def captions(spec, tmap, quiet=False):
             words = [w for w in words if seg["in"] <= (w[1] + w[2]) / 2 <= seg["out"]]
         cur = []
         for text, s, e in words:
-            text = fix_word(fix, text)
+            text = fix_word({**fix, **seg.get("fix", {})}, text)
             rs = frame(timeline_map.to_reel(tmap, seg["id"], s))
             re_ = frame(max(rs + 0.05, timeline_map.to_reel(tmap, seg["id"], e)))
             if cur and rs - cur[-1][2] > 0.5:
